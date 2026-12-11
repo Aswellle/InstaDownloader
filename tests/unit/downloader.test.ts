@@ -22,7 +22,7 @@ describe('isAllowedRedirectUrl', () => {
       ['https://evil.example/a.jpg', ['cdn.example']],
       ['https://cdn.example.evil.test/a.jpg', ['cdn.example']],
       ['http://cdn.example/a.jpg', ['cdn.example']],
-      ['https://user:{{PASSWORD_h0q7l4aa}}@cdn.example/a.jpg', ['cdn.example']],
+      ['https://user:not-a-real-secret@cdn.example/a.jpg', ['cdn.example']],
       ['https://cdn.example:8443/a.jpg', ['cdn.example']],
       ['not a url', ['cdn.example']]
     ] as const) {

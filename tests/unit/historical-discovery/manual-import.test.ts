@@ -38,7 +38,7 @@ describe('URL / 用户名规范化', () => {
       'https://www.instagram.com.evil.example/p/ABC/',
       'https://www.instagram.com/p/ABC/embed/',
       'https://www.instagram.com/p/ABC/extra',
-      'https://user:secret@www.instagram.com/p/ABC/',
+      'https://user:not-a-real-secret@www.instagram.com/p/ABC/',
       'https://www.instagram.com:8443/p/ABC/',
       'https://www.instagram.com/p/%2e%2e/',
       'javascript:alert(1)',

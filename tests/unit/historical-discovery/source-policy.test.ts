@@ -31,7 +31,7 @@ describe('checkPublicUrl', () => {
       ['https://evil.test/a.jpg', 'host'],
       ['http://cdn.example/a.jpg', 'protocol'],
       ['https://cdn.example:8443/a.jpg', 'port'],
-      ['https://user:{{PASSWORD_w82jf19z}}@cdn.example/a.jpg', 'userinfo'],
+      ['https://user:not-a-real-secret@cdn.example/a.jpg', 'userinfo'],
       ['https://127.0.0.1/a.jpg', 'ip_literal'],
       ['not a url', 'invalid']
     ] as const) {

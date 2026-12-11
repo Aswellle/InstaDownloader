@@ -70,6 +70,50 @@ describe('历史发现 schema 与迁移', () => {
     }
   })
 
+  it('旧 historical_evidence 表缺少 claimed_author 时增量补列且保留数据', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'instadown-hist-column-'))
+    const file = join(dir, 'old-history.db')
+    try {
+      const old = new DatabaseSync(file)
+      old.exec(`
+        CREATE TABLE historical_evidence (
+          id TEXT PRIMARY KEY,
+          candidate_id TEXT NOT NULL,
+          run_id TEXT,
+          source_id TEXT NOT NULL,
+          source_record_key TEXT,
+          evidence_type TEXT NOT NULL,
+          source_page_url TEXT NOT NULL,
+          canonical_url TEXT,
+          observed_at INTEGER NOT NULL,
+          published_at_claim INTEGER,
+          published_at_confidence TEXT NOT NULL DEFAULT 'unknown',
+          raw_evidence_json TEXT NOT NULL DEFAULT '{}',
+          content_hash TEXT,
+          created_at INTEGER NOT NULL
+        );
+      `)
+      old.prepare(
+        `INSERT INTO historical_evidence
+          (id, candidate_id, source_id, evidence_type, source_page_url, observed_at, created_at)
+         VALUES ('e1','c1','manual-import','user_import','https://example.org',1,1)`
+      ).run()
+      old.close()
+
+      const db = openDatabase(file)
+      const cols = (db.prepare('PRAGMA table_info(historical_evidence)').all() as Array<{ name: string }>).map(
+        (c) => c.name
+      )
+      expect(cols).toContain('claimed_author')
+      expect(
+        (db.prepare('SELECT COUNT(*) AS n FROM historical_evidence').get() as { n: number }).n
+      ).toBe(1)
+      db.close()
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
   it('source 只插入一次，权限更新不重建行', () => {
     const { db, repos } = fresh()
     repos.ensureSource({

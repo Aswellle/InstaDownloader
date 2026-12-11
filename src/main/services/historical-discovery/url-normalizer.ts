@@ -151,6 +151,24 @@ export function mediaTypeFromUrl(url: string): 'image' | 'video' | 'unknown' {
 }
 
 /**
+ * 从页面 HTML 抽取 IG 帖子链接（绝对与相对形式），返回规范化 URL。
+ * 相对形式只接受前面不是域名/路径字符的 `/p/…`，避免把
+ * `https://evil.example/p/ABC` 里的路径误当成 Instagram 链接。
+ */
+export function extractInstagramPostUrlsFromHtml(html: string): string[] {
+  const out = new Set<string>()
+  const abs = /https?:\/\/(?:www\.)?instagram\.com\/(p|reel|tv)\/([A-Za-z0-9_-]{1,64})/gi
+  const rel = /(?:^|[^A-Za-z0-9._\/:-])\/(p|reel|tv)\/([A-Za-z0-9_-]{1,64})/gi
+  const add = (kind: string, code: string): void => {
+    const canonical = `https://www.instagram.com/${kind.toLowerCase()}/${code}/`
+    if (normalizeInstagramPostUrl(canonical)) out.add(canonical)
+  }
+  for (const m of html.matchAll(abs)) add(m[1], m[2])
+  for (const m of html.matchAll(rel)) add(m[1], m[2])
+  return [...out]
+}
+
+/**
  * 解析时间字段：秒级 / 毫秒级数字、ISO 日期、年份或年月。
  * 只有完整日期才算 exact；年份/年月为 approximate，绝不猜具体日。
  */

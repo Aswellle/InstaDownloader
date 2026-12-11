@@ -118,6 +118,12 @@ InstaDownloader answers with three design commitments:
 - Smart clipboard detection: post links, profile links, and usernames each get their own prompt
 - Every destructive action (clearing history/cache, logging out) requires confirmation
 
+**Historical public archive (separate dialog)**
+- Import historical post clues from CSV / JSON / TXT or pasted text; optionally query a public search API and the Wayback Machine
+- Candidates and evidence are shown separately: discovery, ownership verification, media availability, and save permission never blur together
+- Only assets with a clear permission and a publicly reachable file can be downloaded; SHA-256 and a provenance manifest are generated after the file is verified
+- Third-party directory pages start pending review; nothing is crawled or downloaded before review
+
 ## Download
 
 | Platform | How |

@@ -1,12 +1,17 @@
-import { app, BrowserWindow, nativeTheme, Notification, shell } from 'electron'
+import { app, BrowserWindow, nativeTheme, Notification, safeStorage, shell } from 'electron'
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { openDatabase } from './db/database'
 import { Repos } from './db/repos'
+import { HistoricalRepos } from './db/historical-repos'
 import { WorkerManager } from './services/worker-manager'
 import { SettingsService } from './services/settings'
 import { TaskManager } from './services/queue'
 import { netTransport } from './services/net-transport'
+import { HistoricalSecrets } from './services/historical-secrets'
+import { HistoricalSourceRegistry } from './services/historical-discovery/source-registry'
+import { MediaVerifier } from './services/historical-discovery/media-verifier'
+import { HistoricalDiscoveryService } from './services/historical-discovery/service'
 import { registerIpc } from './ipc'
 import { registerImageScheme, serveImageCache } from './services/image-cache'
 import { themeColorsFor } from '@shared/theme'
@@ -55,7 +60,9 @@ if (!gotLock) {
 }
 
 async function bootstrap(): Promise<void> {
-  const repos = new Repos(openDatabase(join(app.getPath('userData'), 'instadown.db')))
+  const db = openDatabase(join(app.getPath('userData'), 'instadown.db'))
+  const repos = new Repos(db)
+  const historicalRepos = new HistoricalRepos(db)
   const worker = new WorkerManager()
   const settings = new SettingsService(repos)
   // 下载完成通知：由主进程直接创建（渲染层没有、也不需要这个通道；
@@ -75,7 +82,31 @@ async function bootstrap(): Promise<void> {
     notif.show()
   })
 
-  registerIpc({ win: () => win, worker, repos, settings, tasks })
+  // 历史公开内容发现：独立服务与独立密钥文件；不读写 Instagram 会话。
+  const historicalSecrets = new HistoricalSecrets({
+    filePath: join(app.getPath('userData'), 'historical-secrets.bin'),
+    cipher: {
+      isAvailable: () => safeStorage.isEncryptionAvailable(),
+      encrypt: (plain) => safeStorage.encryptString(plain),
+      decrypt: (data) => safeStorage.decryptString(data)
+    },
+    envKey: process.env.BRAVE_SEARCH_API_KEY ?? null
+  })
+  const historicalRegistry = new HistoricalSourceRegistry({
+    searchApiKey: () => historicalSecrets.getBraveKey()
+  })
+  const historical = new HistoricalDiscoveryService({
+    repos: historicalRepos,
+    registry: historicalRegistry,
+    mediaVerifier: new MediaVerifier(),
+    tasks,
+    getDownloadDir: () => settings.get().downloadDir
+  })
+  historical.init()
+  // 重启恢复的历史任务保持“无 Instagram Referer + 同 host 重定向白名单”
+  tasks.setHistoricalTaskLookup((taskId) => historicalRepos.getAssetByTaskId(taskId) != null)
+
+  registerIpc({ win: () => win, worker, repos, settings, tasks, historical, historicalSecrets })
 
   worker.on('ready', () => win?.webContents.send('worker:status', 'ready'))
   worker.on('down', () => win?.webContents.send('worker:status', 'down'))
@@ -117,6 +148,8 @@ async function bootstrap(): Promise<void> {
     if (quitting) return
     quitting = true
     e.preventDefault()
+    // 进行中的发现运行落为 PARTIAL，不伪装完成
+    historical.shutdown()
     void worker.stop().finally(() => app.quit())
   })
 }

@@ -9,6 +9,20 @@ import type {
   PythonStatus,
   TaskSnapshot
 } from '@shared/types'
+import type {
+  HistoricalCandidateDetail,
+  HistoricalCandidatePage,
+  HistoricalCandidateQuery,
+  HistoricalEnqueueResult,
+  HistoricalExportResult,
+  HistoricalImportPreview,
+  HistoricalImportResult,
+  HistoricalResult,
+  HistoricalRunView,
+  HistoricalSearchKeyStatus,
+  HistoricalSourceView,
+  StartHistoricalDiscoveryInput
+} from '@shared/historical'
 
 /** window.instadown 类型声明（与 src/preload/index.ts 保持一致） */
 
@@ -65,6 +79,42 @@ declare global {
       removeTask(id: string): Promise<void>
       getHistory(): Promise<HistoryRow[]>
       getLibrary(author?: string): Promise<MediaRow[]>
+      /** 历史公开内容发现（独立弹窗；所有网络与文件操作在主进程） */
+      historical: {
+        listSources(): Promise<HistoricalSourceView[]>
+        startRun(input: StartHistoricalDiscoveryInput): Promise<HistoricalResult<HistoricalRunView>>
+        cancelRun(runId: string): Promise<HistoricalResult<null>>
+        getRun(runId: string): Promise<HistoricalResult<HistoricalRunView | null>>
+        listCandidates(
+          query: HistoricalCandidateQuery
+        ): Promise<HistoricalResult<HistoricalCandidatePage>>
+        getCandidate(
+          candidateId: string
+        ): Promise<HistoricalResult<HistoricalCandidateDetail | null>>
+        inspectCandidate(
+          candidateId: string
+        ): Promise<HistoricalResult<HistoricalCandidateDetail | null>>
+        enqueueAssets(assetIds: string[]): Promise<HistoricalResult<HistoricalEnqueueResult>>
+        importFile(target: {
+          username: string
+          displayName?: string
+          aliases?: string[]
+        }): Promise<HistoricalResult<HistoricalImportPreview | null>>
+        importText(input: {
+          text: string
+          username: string
+          displayName?: string
+          aliases?: string[]
+          fileName?: string
+        }): Promise<HistoricalResult<HistoricalImportPreview>>
+        commitImport(token: string): Promise<HistoricalResult<HistoricalImportResult>>
+        exportRun(
+          runId: string,
+          format: 'json' | 'csv'
+        ): Promise<HistoricalResult<HistoricalExportResult | null>>
+        getSearchKeyStatus(): Promise<HistoricalSearchKeyStatus>
+        setSearchKey(value: string | null): Promise<HistoricalResult<HistoricalSearchKeyStatus>>
+      }
       /** 批量缓存图片到本地；返回 原始URL → 本地协议URL 的映射 */
       cacheImages(urls: string[]): Promise<Record<string, string>>
       getImageCacheStats(): Promise<{ files: number; bytes: number }>

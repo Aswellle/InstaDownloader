@@ -20,6 +20,29 @@ const api = {
   getHistory: () => ipcRenderer.invoke('history:list'),
   getLibrary: (author?: string) => ipcRenderer.invoke('library:list', author),
 
+  // 历史公开内容发现：独立弹窗，窄接口，不暴露通用 invoke
+  historical: {
+    listSources: () => ipcRenderer.invoke('historical:sources:list'),
+    startRun: (input: unknown) => ipcRenderer.invoke('historical:run:start', input),
+    cancelRun: (runId: string) => ipcRenderer.invoke('historical:run:cancel', runId),
+    getRun: (runId: string) => ipcRenderer.invoke('historical:run:get', runId),
+    listCandidates: (query: unknown) => ipcRenderer.invoke('historical:candidates:list', query),
+    getCandidate: (candidateId: string) =>
+      ipcRenderer.invoke('historical:candidate:get', candidateId),
+    inspectCandidate: (candidateId: string) =>
+      ipcRenderer.invoke('historical:candidate:inspect', candidateId),
+    enqueueAssets: (assetIds: string[]) =>
+      ipcRenderer.invoke('historical:assets:enqueue', assetIds),
+    importFile: (target: unknown) => ipcRenderer.invoke('historical:import:chooseFile', target),
+    importText: (input: unknown) => ipcRenderer.invoke('historical:import:text', input),
+    commitImport: (token: string) => ipcRenderer.invoke('historical:import:commit', token),
+    exportRun: (runId: string, format: 'json' | 'csv') =>
+      ipcRenderer.invoke('historical:run:export', runId, format),
+    getSearchKeyStatus: () => ipcRenderer.invoke('historical:searchKey:status'),
+    setSearchKey: (value: string | null) =>
+      ipcRenderer.invoke('historical:searchKey:set', value)
+  },
+
   // 图片本地缓存（IG CDN 链接会过期；缓存后从磁盘读取）
   cacheImages: (urls: string[]) => ipcRenderer.invoke('image:cache', urls),
   getImageCacheStats: () => ipcRenderer.invoke('image:cacheStats'),

@@ -11,6 +11,7 @@ import type {
   AppSettings,
   Locale
 } from '@shared/types'
+import type { HistoricalResult } from '@shared/historical'
 import type { Repos, TaskRow } from './db/repos'
 import type { WorkerManager } from './services/worker-manager'
 import type { SettingsService } from './services/settings'
@@ -22,6 +23,19 @@ import { mediaRowsFromItems } from './services/media-rows'
 import { ProfileArchive } from './services/profile-archive'
 import { sanitizeDownloadItems } from './services/download-input'
 import { sanitizeSettingsPatch } from './services/settings-validate'
+import type { HistoricalDiscoveryService } from './services/historical-discovery/service'
+import type { HistoricalSecrets } from './services/historical-secrets'
+import { HistoricalSourceError } from './services/historical-discovery/errors'
+import {
+  sanitizeAssetIds,
+  sanitizeCandidateQuery,
+  sanitizeExportFormat,
+  sanitizeImportTextInput,
+  sanitizeSearchKey,
+  sanitizeShortId,
+  sanitizeStartInput,
+  sanitizeTargetInput
+} from './services/historical-discovery/validate'
 import {
   openInstagramLogin,
   clearInstagramLoginSession,
@@ -37,6 +51,8 @@ export interface IpcDeps {
   repos: Repos
   settings: SettingsService
   tasks: TaskManager
+  historical: HistoricalDiscoveryService
+  historicalSecrets: HistoricalSecrets
 }
 
 const WORKER_ERROR_TO_APP: Record<string, AppError['code']> = {
@@ -87,7 +103,19 @@ function rowToSnapshot(t: TaskRow) {
 }
 
 export function registerIpc(deps: IpcDeps): void {
-  const { win, worker, repos, settings, tasks } = deps
+  const { win, worker, repos, settings, tasks, historical, historicalSecrets } = deps
+
+  /** 历史发现 IPC 的统一错误出口：只返回稳定错误码，不泄露 stack/URL */
+  const wrapHistorical = async <T>(fn: () => T | Promise<T>): Promise<HistoricalResult<T>> => {
+    try {
+      return await Promise.resolve().then(fn)
+    } catch (e) {
+      if (e instanceof HistoricalSourceError) {
+        return { error: { code: e.code, message: e.message } }
+      }
+      return { error: { code: 'HI_SOURCE_FAILED', message: 'internal_error' } }
+    }
+  }
 
   /** 主页归档服务：延迟装配（ig-login 仅在 Electron 运行时可用，且保持
    *  动态 import 规避与主入口的循环依赖）；逻辑与测试都在 service 层。 */
@@ -103,6 +131,8 @@ export function registerIpc(deps: IpcDeps): void {
   // 任务事件 → 渲染进程（progress 200ms 节流）
   const lastSent = new Map<string, number>()
   tasks.setEmitter((ev: TaskEvent) => {
+    // 历史归档下载：完成/失败/取消回填证据与 manifest（不阻塞事件发送）
+    void historical.handleTaskEvent(ev).catch(() => {})
     if (ev.kind === 'progress') {
       const now = Date.now()
       if (now - (lastSent.get(ev.id) ?? 0) < 200) return
@@ -378,6 +408,83 @@ export function registerIpc(deps: IpcDeps): void {
   // Python 运行环境状态（设置 → 关于 与解析失败指引使用：
   // 区分"没装 Python"与"版本过旧"，避免一律显示解析失败）
   handle('worker:python', () => worker.pythonStatus())
+
+  // ------------------------------------------------------- 历史内容发现
+  // 只新增 historical:* 命名空间；所有入参在主进程校验，返回稳定错误码。
+  handle('historical:sources:list', () => historical.listSources())
+  handle('historical:run:start', (raw: unknown) =>
+    wrapHistorical(() => historical.startDiscovery(sanitizeStartInput(raw)))
+  )
+  handle('historical:run:cancel', (runId: unknown) =>
+    wrapHistorical(() => {
+      historical.cancelDiscovery(sanitizeShortId(runId, 'invalid_run_id'))
+      return null
+    })
+  )
+  handle('historical:run:get', (runId: unknown) =>
+    wrapHistorical(() => historical.getRun(sanitizeShortId(runId, 'invalid_run_id')))
+  )
+  handle('historical:candidates:list', (raw: unknown) =>
+    wrapHistorical(() => historical.listCandidates(sanitizeCandidateQuery(raw)))
+  )
+  handle('historical:candidate:get', (candidateId: unknown) =>
+    wrapHistorical(() =>
+      historical.getCandidateDetail(sanitizeShortId(candidateId, 'invalid_candidate_id'))
+    )
+  )
+  handle('historical:candidate:inspect', (candidateId: unknown) =>
+    wrapHistorical(() =>
+      historical.inspectCandidate(sanitizeShortId(candidateId, 'invalid_candidate_id'))
+    )
+  )
+  handle('historical:assets:enqueue', (raw: unknown) =>
+    wrapHistorical(() => historical.enqueueAssets(sanitizeAssetIds(raw)))
+  )
+  handle('historical:import:chooseFile', (raw: unknown) =>
+    wrapHistorical(async () => {
+      const target = sanitizeTargetInput(raw)
+      const w = win()
+      if (!w) throw new HistoricalSourceError('HI_SOURCE_FAILED', 'no_window')
+      const r = await dialog.showOpenDialog(w, {
+        properties: ['openFile'],
+        title: uiLocale() === 'zh-CN' ? '导入历史线索文件' : 'Import historical index file',
+        filters: [{ name: 'CSV / JSON / TXT', extensions: ['csv', 'json', 'txt'] }]
+      })
+      if (r.canceled || r.filePaths.length === 0) return null
+      return historical.prepareFileImport({ filePath: r.filePaths[0], ...target })
+    })
+  )
+  handle('historical:import:text', (raw: unknown) =>
+    wrapHistorical(() => historical.prepareTextImport(sanitizeImportTextInput(raw)))
+  )
+  handle('historical:import:commit', (token: unknown) =>
+    wrapHistorical(() => historical.commitImport(sanitizeShortId(token, 'invalid_token')))
+  )
+  handle('historical:run:export', (runIdRaw: unknown, formatRaw: unknown) =>
+    wrapHistorical(async () => {
+      const runId = sanitizeShortId(runIdRaw, 'invalid_run_id')
+      const format = sanitizeExportFormat(formatRaw)
+      const w = win()
+      if (!w) throw new HistoricalSourceError('HI_SOURCE_FAILED', 'no_window')
+      const r = await dialog.showSaveDialog(w, {
+        title: uiLocale() === 'zh-CN' ? '导出发现报告' : 'Export discovery report',
+        defaultPath: join(
+          app.getPath('downloads'),
+          `instadown-history-${runId.slice(0, 8)}.${format}`
+        ),
+        filters:
+          format === 'csv'
+            ? [{ name: 'CSV', extensions: ['csv'] }]
+            : [{ name: 'JSON', extensions: ['json'] }]
+      })
+      if (r.canceled || !r.filePath) return null
+      return historical.exportRun(runId, format, r.filePath)
+    })
+  )
+  handle('historical:searchKey:status', () => historicalSecrets.status())
+  handle('historical:searchKey:set', (raw: unknown) =>
+    wrapHistorical(() => historicalSecrets.setBraveKey(sanitizeSearchKey(raw)))
+  )
 
   // ------------------------------------------------- 原生窗口 / 主题同步
   // Windows 的窗口控制按钮（最小化/最大化/关闭）区由原生绘制，需按当前主题

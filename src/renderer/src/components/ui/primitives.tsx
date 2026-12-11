@@ -73,15 +73,17 @@ export function Progress({
 }
 
 const badgeVariants = cva(
-  'inline-flex items-center rounded-md px-1.5 py-0.5 text-[11px] font-medium leading-none',
+  'inline-flex items-center whitespace-nowrap rounded-md px-1.5 py-0.5 text-[11px] font-medium leading-none',
   {
     variants: {
       tone: {
         waiting: 'bg-surface-hover text-subtle',
-        downloading: 'bg-sky-500/15 text-sky-600 dark:text-sky-400',
-        paused: 'bg-amber-500/15 text-amber-600 dark:text-amber-400',
-        success: 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400',
-        failed: 'bg-rose-500/15 text-rose-600 dark:text-rose-400',
+        // 11px 徽标属于正文文本，浅色主题用 700 级保证 ≥4.5:1；
+        // 深色主题对应提高一档亮度，保持同样的状态语义。
+        downloading: 'bg-sky-500/15 text-sky-700 dark:text-sky-300',
+        paused: 'bg-amber-500/15 text-amber-700 dark:text-amber-300',
+        success: 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300',
+        failed: 'bg-rose-500/15 text-rose-700 dark:text-rose-300',
         canceled: 'bg-surface-hover text-subtle',
         neutral: 'bg-surface-hover text-app'
       }
@@ -110,13 +112,17 @@ export function Checkbox({
   checked,
   indeterminate = false,
   onChange,
-  className
+  className,
+  ...rest
 }: {
   checked: boolean
   indeterminate?: boolean
   onChange?: (e: React.MouseEvent) => void
   className?: string
-}) {
+} & Omit<
+  ButtonHTMLAttributes<HTMLButtonElement>,
+  'onChange' | 'onClick' | 'type' | 'role' | 'aria-checked'
+>) {
   const active = checked || indeterminate
   return (
     <button
@@ -125,12 +131,13 @@ export function Checkbox({
       aria-checked={indeterminate && !checked ? 'mixed' : checked}
       onClick={onChange}
       className={cn(
-        'flex h-5 w-5 items-center justify-center rounded-md border transition-colors',
+        'flex h-5 w-5 items-center justify-center rounded-md border transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-400 focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--c-bg)] disabled:pointer-events-none disabled:opacity-40',
         active
           ? 'border-rose-600 bg-rose-600 text-white'
           : 'border-zinc-400 bg-white/70 text-transparent hover:border-zinc-600 dark:border-zinc-500 dark:bg-black/40 dark:hover:border-zinc-300',
         className
       )}
+      {...rest}
     >
       {indeterminate ? <Minus className="h-3.5 w-3.5" /> : <Check className="h-3.5 w-3.5" />}
     </button>

@@ -1,5 +1,20 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { toast } from 'sonner'
+import {
+  AlertTriangle,
+  BarChart3,
+  ChevronDown,
+  ClipboardPaste,
+  FileJson,
+  FileSpreadsheet,
+  FileUp,
+  ListTree,
+  ScanSearch,
+  Search,
+  ShieldCheck,
+  Upload,
+  X
+} from 'lucide-react'
 import type {
   HistoricalCandidateDetail as CandidateDetail,
   HistoricalCandidateSummary,
@@ -12,15 +27,18 @@ import type {
 import { isHistoricalError } from '@shared/historical'
 import { Badge, Button, Input, Spinner } from '@/components/ui/primitives'
 import { Dialog } from '@/components/ui/dialog'
+import { cn } from '@/lib/utils'
 import { useI18n } from '@/i18n'
 import { HistoricalSourceList } from './HistoricalSourceList'
 import { HistoricalCandidateList } from './HistoricalCandidateList'
 import { HistoricalCandidateDetail } from './HistoricalCandidateDetail'
 import {
   ERROR_KEY,
+  EVIDENCE_TYPE_KEY,
   IMPORT_ERROR_KEY,
   RUN_STATUS_KEY,
-  RUN_STATUS_TONE
+  RUN_STATUS_TONE,
+  SOURCE_NAME_KEY
 } from './historical-labels'
 
 /**
@@ -29,7 +47,49 @@ import {
  * 信息层级刻意区分：发现（候选）→ 核验（归属/可访问性）→ 许可 →
  * 已保存并校验。只有最后一种才显示为已归档；任何一步缺失都不提供
  * 下载入口。
+ *
+ * 布局采用“目标与来源 → 导入/查询 → 结果”的渐进披露，底部合规说明
+ * 折叠收纳；所有网络与文件操作仍在主进程完成。
  */
+
+type BusyAction =
+  | 'discover'
+  | 'cancel'
+  | 'importFile'
+  | 'importText'
+  | 'commit'
+  | 'inspect'
+  | 'enqueue'
+  | 'exportJson'
+  | 'exportCsv'
+  | 'key'
+  | null
+
+function Stat({
+  label,
+  value,
+  tone = 'default'
+}: {
+  label: string
+  value: number
+  tone?: 'default' | 'success' | 'warning' | 'danger'
+}) {
+  const toneClass =
+    tone === 'success'
+      ? 'text-emerald-700 dark:text-emerald-300'
+      : tone === 'warning'
+        ? 'text-amber-700 dark:text-amber-300'
+        : tone === 'danger'
+          ? 'text-rose-700 dark:text-rose-300'
+          : 'text-app'
+  return (
+    <div className="rounded-lg bg-app-subtle px-3 py-2">
+      <div className={cn('text-base font-semibold tabular-nums', toneClass)}>{value}</div>
+      <div className="mt-0.5 text-[11px] leading-tight text-subtle">{label}</div>
+    </div>
+  )
+}
+
 export function HistoricalDiscoveryDialog({
   open,
   onClose,
@@ -54,13 +114,34 @@ export function HistoricalDiscoveryDialog({
   const [selectedCandidateId, setSelectedCandidateId] = useState<string | null>(null)
   const [detail, setDetail] = useState<CandidateDetail | null>(null)
   const [selectedAssets, setSelectedAssets] = useState<Set<string>>(new Set())
-  const [busy, setBusy] = useState(false)
+  const [busyAction, setBusyAction] = useState<BusyAction>(null)
   const [error, setError] = useState<string | null>(null)
+
+  const busy = busyAction !== null
+  const runActive = run?.status === 'RUNNING' || run?.status === 'PENDING'
 
   const describeError = useCallback(
     (e: HistoricalError): string => {
       const key = ERROR_KEY[e.code]
       return key ? t(key) : e.message
+    },
+    [t]
+  )
+
+  /** 运行摘要里的 `source:CODE` 逐项本地化；未知格式不外泄技术文本 */
+  const describeRunError = useCallback(
+    (summaryText: string): string => {
+      if (summaryText === 'interrupted') return t('historical.run.interrupted')
+      if (!/:HI_/.test(summaryText)) return t('historical.errors.sourceFailed')
+      return summaryText
+        .split(',')
+        .map((part) => {
+          const [id, code] = part.trim().split(':')
+          const nameKey = SOURCE_NAME_KEY[id]
+          const errKey = ERROR_KEY[code as keyof typeof ERROR_KEY]
+          return `${nameKey ? t(nameKey) : id}: ${errKey ? t(errKey) : code}`
+        })
+        .join(' · ')
     },
     [t]
   )
@@ -111,6 +192,7 @@ export function HistoricalDiscoveryDialog({
     setPasteOpen(false)
     setPasteText('')
     setKeyInput('')
+    setBusyAction(null)
     setError(null)
     void refreshSources()
   }, [open, defaultUsername, refreshSources])
@@ -163,6 +245,14 @@ export function HistoricalDiscoveryDialog({
     }
   }, [selectedCandidateId, describeError, t])
 
+  const validSourceIds = useMemo(
+    () =>
+      [...selectedSources].filter((id) =>
+        sources.some((s) => s.id === id && s.enabled && s.configured)
+      ),
+    [selectedSources, sources]
+  )
+
   const summary = useMemo(
     () => ({
       verified: candidates.filter((c) => c.identityStatus === 'verified_official_post').length,
@@ -172,40 +262,33 @@ export function HistoricalDiscoveryDialog({
           c.identityStatus === 'probable_official_post' ||
           c.identityStatus === 'unverified_candidate'
       ).length,
-      downloadable: candidates.reduce((n, c) => n + c.downloadableAssetCount, 0)
+      saveable: candidates.reduce((n, c) => n + c.downloadableAssetCount, 0)
     }),
     [candidates]
   )
 
-  const withBusy = async (fn: () => Promise<void>): Promise<void> => {
-    setBusy(true)
+  const withBusy = async (action: BusyAction, fn: () => Promise<void>): Promise<void> => {
+    setBusyAction(action)
     setError(null)
     try {
       await fn()
     } catch {
       setError(t('historical.errors.sourceFailed'))
     } finally {
-      setBusy(false)
+      setBusyAction(null)
     }
   }
 
   const handleDiscover = (): Promise<void> =>
-    withBusy(async () => {
+    withBusy('discover', async () => {
       const target = username.trim()
-      if (!target) {
-        setError(t('historical.errors.invalid'))
-        return
-      }
-      const ids = [...selectedSources].filter((id) =>
-        sources.some((s) => s.id === id && s.enabled && s.configured)
-      )
-      if (ids.length === 0) {
+      if (!target || validSourceIds.length === 0) {
         setError(t('historical.errors.invalid'))
         return
       }
       const res = await window.instadown.historical.startRun({
         username: target,
-        sources: ids,
+        sources: validSourceIds,
         limit: 100
       })
       if (isHistoricalError(res)) {
@@ -219,14 +302,14 @@ export function HistoricalDiscoveryDialog({
     })
 
   const handleCancel = (): Promise<void> =>
-    withBusy(async () => {
+    withBusy('cancel', async () => {
       if (!run) return
       const res = await window.instadown.historical.cancelRun(run.id)
       if (isHistoricalError(res)) setError(describeError(res.error))
     })
 
   const handleImportFile = (): Promise<void> =>
-    withBusy(async () => {
+    withBusy('importFile', async () => {
       const res = await window.instadown.historical.importFile({ username })
       if (res === null) return
       if (isHistoricalError(res)) {
@@ -237,7 +320,7 @@ export function HistoricalDiscoveryDialog({
     })
 
   const handleImportText = (): Promise<void> =>
-    withBusy(async () => {
+    withBusy('importText', async () => {
       if (!pasteText.trim()) return
       const res = await window.instadown.historical.importText({
         text: pasteText,
@@ -253,7 +336,7 @@ export function HistoricalDiscoveryDialog({
     })
 
   const handleCommitImport = (): Promise<void> =>
-    withBusy(async () => {
+    withBusy('commit', async () => {
       if (!preview) return
       const res = await window.instadown.historical.commitImport(preview.token)
       if (isHistoricalError(res)) {
@@ -270,7 +353,7 @@ export function HistoricalDiscoveryDialog({
     })
 
   const handleInspect = (): Promise<void> =>
-    withBusy(async () => {
+    withBusy('inspect', async () => {
       if (!detail) return
       const res = await window.instadown.historical.inspectCandidate(detail.id)
       if (isHistoricalError(res)) {
@@ -284,7 +367,7 @@ export function HistoricalDiscoveryDialog({
     })
 
   const handleEnqueue = (): Promise<void> =>
-    withBusy(async () => {
+    withBusy('enqueue', async () => {
       if (!detail || selectedAssets.size === 0) return
       const res = await window.instadown.historical.enqueueAssets([...selectedAssets])
       if (isHistoricalError(res)) {
@@ -304,7 +387,7 @@ export function HistoricalDiscoveryDialog({
     })
 
   const handleExport = (format: 'json' | 'csv'): Promise<void> =>
-    withBusy(async () => {
+    withBusy(format === 'json' ? 'exportJson' : 'exportCsv', async () => {
       if (!run) return
       const res = await window.instadown.historical.exportRun(run.id, format)
       if (res === null) return
@@ -317,7 +400,7 @@ export function HistoricalDiscoveryDialog({
     })
 
   const handleSaveKey = (): Promise<void> =>
-    withBusy(async () => {
+    withBusy('key', async () => {
       const res = await window.instadown.historical.setSearchKey(keyInput.trim() || null)
       if (isHistoricalError(res)) {
         setError(describeError(res.error))
@@ -330,7 +413,7 @@ export function HistoricalDiscoveryDialog({
     })
 
   const handleClearKey = (): Promise<void> =>
-    withBusy(async () => {
+    withBusy('key', async () => {
       const res = await window.instadown.historical.setSearchKey(null)
       if (isHistoricalError(res)) {
         setError(describeError(res.error))
@@ -361,221 +444,404 @@ export function HistoricalDiscoveryDialog({
 
   return (
     <Dialog open={open} onClose={onClose} title={t('historical.title')} wide>
-      <div className="space-y-5 px-5 py-4">
-        <p className="text-xs text-muted">{t('historical.subtitle')}</p>
+      <div className="space-y-4 px-5 py-4">
+        <p className="max-w-prose text-xs leading-relaxed text-muted">
+          {t('historical.subtitle')}
+        </p>
 
-        <div>
-          <label className="mb-1.5 block text-xs font-medium text-muted">
-            {t('historical.targetLabel')}
-          </label>
-          <Input
-            value={username}
-            onChange={(e) => setUsername(e.target.value)}
-            placeholder={t('historical.targetPlaceholder')}
-            autoComplete="off"
-            spellCheck={false}
-          />
-        </div>
+        {/* ── 目标与来源 ─────────────────────────────────────────── */}
+        <section className="rounded-xl border border-app bg-app-subtle p-4">
+          <div className="grid gap-4 md:grid-cols-2">
+            <div>
+              <label
+                htmlFor="historical-target"
+                className="text-xs font-medium text-muted"
+              >
+                {t('historical.targetLabel')}
+              </label>
+              <Input
+                id="historical-target"
+                autoFocus
+                value={username}
+                onChange={(e) => setUsername(e.target.value)}
+                placeholder={t('historical.targetPlaceholder')}
+                autoComplete="off"
+                spellCheck={false}
+                disabled={busy || runActive}
+                aria-describedby="historical-target-hint"
+                className="mt-1.5"
+              />
+              <p
+                id="historical-target-hint"
+                className="mt-1.5 text-xs leading-relaxed text-subtle"
+              >
+                {t('historical.targetHint')}
+              </p>
+            </div>
+            <div className="min-w-0">
+              <div className="text-xs font-medium text-muted">
+                {t('historical.sourcesTitle')}
+              </div>
+              <div className="mt-1.5">
+                <HistoricalSourceList
+                  sources={sources}
+                  selected={selectedSources}
+                  onToggle={toggleSource}
+                  keyStatus={keyStatus}
+                  keyInput={keyInput}
+                  onKeyInput={setKeyInput}
+                  onSaveKey={() => void handleSaveKey()}
+                  onClearKey={() => void handleClearKey()}
+                  busy={busy || runActive}
+                  locked={runActive}
+                />
+              </div>
+            </div>
+          </div>
 
-        <section>
-          <h3 className="mb-1.5 text-xs font-semibold uppercase tracking-wide text-muted">
-            {t('historical.sourcesTitle')}
-          </h3>
-          <HistoricalSourceList
-            sources={sources}
-            selected={selectedSources}
-            onToggle={toggleSource}
-            keyStatus={keyStatus}
-            keyInput={keyInput}
-            onKeyInput={setKeyInput}
-            onSaveKey={() => void handleSaveKey()}
-            onClearKey={() => void handleClearKey()}
-            busy={busy}
-          />
+          <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-app pt-3">
+            <Button
+              variant="primary"
+              size="sm"
+              disabled={
+                busy || runActive || !username.trim() || validSourceIds.length === 0
+              }
+              onClick={() => void handleDiscover()}
+            >
+              {busyAction === 'discover' ? (
+                <Spinner className="h-4 w-4" />
+              ) : (
+                <Search className="h-4 w-4" />
+              )}
+              {t('historical.actions.discover')}
+            </Button>
+            {runActive && (
+              <Button
+                variant="ghost"
+                size="sm"
+                disabled={busy}
+                onClick={() => void handleCancel()}
+              >
+                {busyAction === 'cancel' ? (
+                  <Spinner className="h-4 w-4" />
+                ) : (
+                  <X className="h-4 w-4" />
+                )}
+                {t('historical.actions.cancelRun')}
+              </Button>
+            )}
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={busy || runActive || !username.trim()}
+              onClick={() => void handleImportFile()}
+            >
+              {busyAction === 'importFile' ? (
+                <Spinner className="h-4 w-4" />
+              ) : (
+                <FileUp className="h-4 w-4" />
+              )}
+              {t('historical.actions.importFile')}
+            </Button>
+            <Button
+              variant="ghost"
+              size="sm"
+              disabled={busy || runActive}
+              onClick={() => setPasteOpen((v) => !v)}
+            >
+              <ClipboardPaste className="h-4 w-4" />
+              {t('historical.actions.pasteToggle')}
+            </Button>
+            {runActive && (
+              <span className="text-xs text-subtle">{t('historical.run.locked')}</span>
+            )}
+          </div>
         </section>
 
-        <div className="flex flex-wrap gap-2">
-          <Button
-            variant="primary"
-            size="sm"
-            disabled={busy || !username.trim() || selectedSources.size === 0}
-            onClick={() => void handleDiscover()}
-          >
-            {t('historical.actions.discover')}
-          </Button>
-          {run && (run.status === 'RUNNING' || run.status === 'PENDING') && (
-            <Button variant="ghost" size="sm" disabled={busy} onClick={() => void handleCancel()}>
-              {t('historical.actions.cancelRun')}
-            </Button>
-          )}
-          <Button
-            variant="outline"
-            size="sm"
-            disabled={busy || !username.trim()}
-            onClick={() => void handleImportFile()}
-          >
-            {t('historical.actions.importFile')}
-          </Button>
-          <Button
-            variant="ghost"
-            size="sm"
-            disabled={busy}
-            onClick={() => setPasteOpen((v) => !v)}
-          >
-            {t('historical.actions.pasteToggle')}
-          </Button>
-        </div>
-
         {pasteOpen && (
-          <div className="space-y-2">
+          <section className="rounded-xl border border-app p-3">
+            <label
+              htmlFor="historical-paste"
+              className="text-xs font-medium text-muted"
+            >
+              {t('historical.actions.pasteToggle')}
+            </label>
             <textarea
+              id="historical-paste"
               value={pasteText}
               onChange={(e) => setPasteText(e.target.value)}
               placeholder={t('historical.pastePlaceholder')}
               spellCheck={false}
-              className="h-28 w-full resize-y rounded-lg border border-app bg-surface px-3 py-2 text-sm text-app placeholder:text-subtle focus-visible:outline-none"
+              disabled={busy || runActive}
+              aria-describedby="historical-paste-hint"
+              className="mt-1.5 h-28 w-full resize-y rounded-lg border border-app bg-surface px-3 py-2 text-sm text-app placeholder:text-subtle focus-visible:border-zinc-400 focus-visible:outline-none disabled:opacity-60 dark:focus-visible:border-zinc-500"
             />
-            <Button
-              variant="outline"
-              size="sm"
-              disabled={busy || !pasteText.trim()}
-              onClick={() => void handleImportText()}
-            >
-              {t('historical.actions.pasteSubmit')}
-            </Button>
-          </div>
+            <p id="historical-paste-hint" className="mt-1.5 text-xs leading-relaxed text-subtle">
+              {t('historical.pastePlaceholder')}
+            </p>
+            <div className="mt-2 flex justify-end">
+              <Button
+                variant="outline"
+                size="sm"
+                disabled={busy || runActive || !pasteText.trim()}
+                onClick={() => void handleImportText()}
+              >
+                {busyAction === 'importText' ? (
+                  <Spinner className="h-4 w-4" />
+                ) : (
+                  <Upload className="h-4 w-4" />
+                )}
+                {t('historical.actions.pasteSubmit')}
+              </Button>
+            </div>
+          </section>
         )}
 
         {error && (
-          <div className="rounded-lg border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-sm text-rose-600 dark:text-rose-400">
-            {error}
+          <div
+            role="alert"
+            className="flex items-start gap-2.5 rounded-lg border border-rose-500/30 bg-rose-500/5 px-3 py-2.5"
+          >
+            <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-rose-500" />
+            <p className="min-w-0 flex-1 text-xs leading-relaxed text-rose-600 dark:text-rose-400">
+              {error}
+            </p>
+            <button
+              type="button"
+              aria-label={t('historical.actions.dismiss')}
+              className="rounded p-0.5 text-rose-500 hover:bg-rose-500/10"
+              onClick={() => setError(null)}
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
           </div>
         )}
 
         {preview && (
-          <section className="space-y-2 rounded-lg border border-app p-3">
-            <div className="flex items-center justify-between">
-              <h3 className="text-sm font-semibold text-app">{t('historical.import.title')}</h3>
-              <Button variant="ghost" size="sm" onClick={() => setPreview(null)}>
+          <section
+            className="rounded-xl border border-app p-4"
+            aria-labelledby="historical-import-title"
+          >
+            <div className="flex items-start justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <FileUp className="h-4 w-4 text-muted" />
+                <h3
+                  id="historical-import-title"
+                  className="text-sm font-semibold text-app"
+                >
+                  {t('historical.import.title')}
+                </h3>
+              </div>
+              <Button
+                variant="ghost"
+                size="sm"
+                disabled={busy}
+                onClick={() => setPreview(null)}
+              >
                 {t('historical.import.cancel')}
               </Button>
             </div>
-            <p className="text-xs text-muted">
-              {t('historical.import.summary', {
-                total: preview.total,
-                valid: preview.valid,
-                invalid: preview.invalid,
-                duplicates: preview.duplicates
-              })}
-            </p>
-            <p className="text-xs text-subtle">
+            <p className="mt-1 text-xs text-subtle">
               {t('historical.import.fileName', { name: preview.fileName })}
             </p>
-            {preview.sample.length > 0 && (
-              <div>
-                <h4 className="text-xs font-medium text-muted">
-                  {t('historical.import.sampleTitle')}
-                </h4>
-                <ul className="mt-1 space-y-0.5 text-xs text-subtle">
-                  {preview.sample.map((s, i) => (
-                    <li key={`${s.shortcode ?? s.canonicalPostUrl ?? i}`} className="truncate">
-                      {s.shortcode ?? s.canonicalPostUrl} · {s.claimedAuthor ?? '—'}
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            )}
-            {preview.errors.length > 0 && (
-              <div>
-                <h4 className="text-xs font-medium text-muted">
+
+            <div className="mt-3 grid grid-cols-3 gap-2">
+              <Stat
+                label={t('historical.import.valid')}
+                value={preview.valid}
+                tone={preview.valid > 0 ? 'success' : 'default'}
+              />
+              <Stat
+                label={t('historical.import.invalid')}
+                value={preview.invalid}
+                tone={preview.invalid > 0 ? 'danger' : 'default'}
+              />
+              <Stat
+                label={t('historical.import.duplicates')}
+                value={preview.duplicates}
+                tone={preview.duplicates > 0 ? 'warning' : 'default'}
+              />
+            </div>
+
+            {preview.invalid > 0 && (
+              <div
+                role="alert"
+                className="mt-3 rounded-lg border border-rose-500/25 bg-rose-500/5 p-2.5"
+              >
+                <div className="flex items-center gap-1.5 text-xs font-medium text-rose-600 dark:text-rose-400">
+                  <AlertTriangle className="h-3.5 w-3.5" />
                   {t('historical.import.errorsTitle')}
-                </h4>
-                <ul className="mt-1 space-y-0.5 text-xs text-subtle">
+                </div>
+                <ul className="mt-1.5 space-y-1 text-xs leading-relaxed text-subtle">
                   {preview.errors.slice(0, 5).map((err, i) => (
-                    <li key={`${err.line}-${err.code}-${i}`}>
-                      {t('historical.import.errorLine', {
-                        line: err.line,
-                        message: t(IMPORT_ERROR_KEY[err.code])
-                      })}
+                    <li key={`${err.line}-${err.code}-${i}`} className="flex items-start gap-1.5">
+                      <span className="mt-0.5 inline-flex min-w-5 items-center justify-center rounded bg-rose-500/10 px-1 font-mono text-[10px] text-rose-600 dark:text-rose-400">
+                        {err.line}
+                      </span>
+                      <span className="min-w-0">
+                        {t(IMPORT_ERROR_KEY[err.code])}
+                      </span>
                     </li>
                   ))}
                 </ul>
                 {preview.invalid > 5 && (
-                  <p className="mt-1 text-xs text-subtle">
+                  <p className="mt-1.5 text-xs text-subtle">
                     {t('historical.import.errorMore', { n: preview.invalid - 5 })}
                   </p>
                 )}
               </div>
             )}
-            <p className="text-xs text-subtle">{t('historical.import.hint')}</p>
-            <Button
-              variant="primary"
-              size="sm"
-              disabled={busy || preview.valid === 0}
-              onClick={() => void handleCommitImport()}
-            >
-              {t('historical.import.confirm')}
-            </Button>
+
+            {preview.valid === 0 && (
+              <p className="mt-3 text-xs text-rose-600 dark:text-rose-400">
+                {t('historical.import.empty')}
+              </p>
+            )}
+
+            {preview.sample.length > 0 && (
+              <div className="mt-3">
+                <h4 className="text-xs font-medium text-muted">
+                  {t('historical.import.sampleTitle')}
+                </h4>
+                <ul className="mt-1.5 space-y-1">
+                  {preview.sample.map((s, i) => (
+                    <li
+                      key={`${s.shortcode ?? s.canonicalPostUrl ?? i}`}
+                      className="flex min-w-0 items-center gap-2 text-xs"
+                    >
+                      <span className="min-w-0 truncate font-mono text-app">
+                        {s.shortcode ?? s.canonicalPostUrl}
+                      </span>
+                      <span className="min-w-0 truncate text-subtle">
+                        {s.claimedAuthor ?? '—'}
+                      </span>
+                      <Badge tone="neutral" className="ml-auto shrink-0">
+                        {t(EVIDENCE_TYPE_KEY[s.evidenceType])}
+                      </Badge>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
+
+            <p className="mt-3 text-xs leading-relaxed text-subtle">
+              {t('historical.import.hint')}
+            </p>
+            <div className="mt-3 flex justify-end">
+              <Button
+                variant="primary"
+                size="sm"
+                disabled={busy || preview.valid === 0}
+                onClick={() => void handleCommitImport()}
+              >
+                {busyAction === 'commit' ? (
+                  <Spinner className="h-4 w-4" />
+                ) : (
+                  <Upload className="h-4 w-4" />
+                )}
+                {t('historical.import.confirm', { n: preview.valid })}
+              </Button>
+            </div>
           </section>
         )}
 
         {run && (
-          <section className="space-y-2 rounded-lg border border-app p-3">
+          <section
+            className="rounded-xl border border-app p-4"
+            aria-labelledby="historical-run-title"
+          >
             <div className="flex flex-wrap items-center gap-2">
-              <h3 className="text-sm font-semibold text-app">{t('historical.run.title')}</h3>
-              <Badge tone={RUN_STATUS_TONE[run.status]}>{t(RUN_STATUS_KEY[run.status])}</Badge>
+              <BarChart3 className="h-4 w-4 text-muted" />
+              <h3 id="historical-run-title" className="text-sm font-semibold text-app">
+                {t('historical.run.title')}
+              </h3>
+              <span role="status" aria-live="polite">
+                <Badge tone={RUN_STATUS_TONE[run.status]}>
+                  {t(RUN_STATUS_KEY[run.status])}
+                </Badge>
+              </span>
               <span className="text-xs text-subtle">
                 {t('historical.run.sources')}: {run.sourceCount}
               </span>
               <span className="text-xs text-subtle">
                 {t('historical.run.candidates')}: {run.candidateCount}
               </span>
-              <div className="ml-auto flex gap-1.5">
+              <div className="ml-auto flex items-center gap-1.5">
                 <Button
                   variant="ghost"
                   size="sm"
-                  disabled={busy}
+                  disabled={busy || runActive || run.candidateCount === 0}
                   onClick={() => void handleExport('json')}
                 >
+                  {busyAction === 'exportJson' ? (
+                    <Spinner className="h-4 w-4" />
+                  ) : (
+                    <FileJson className="h-4 w-4" />
+                  )}
                   {t('historical.actions.exportJson')}
                 </Button>
                 <Button
                   variant="ghost"
                   size="sm"
-                  disabled={busy}
+                  disabled={busy || runActive || run.candidateCount === 0}
                   onClick={() => void handleExport('csv')}
                 >
+                  {busyAction === 'exportCsv' ? (
+                    <Spinner className="h-4 w-4" />
+                  ) : (
+                    <FileSpreadsheet className="h-4 w-4" />
+                  )}
                   {t('historical.actions.exportCsv')}
                 </Button>
               </div>
             </div>
+
             {run.errorSummary && (
-              <p className="text-xs text-amber-600 dark:text-amber-400">
-                {t('historical.run.error', { detail: run.errorSummary })}
-              </p>
+              <div className="mt-3 flex items-start gap-2 rounded-lg border border-amber-500/25 bg-amber-500/5 px-3 py-2 text-xs leading-relaxed text-amber-700 dark:text-amber-300">
+                <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                <span>
+                  {t('historical.run.error', {
+                    detail: describeRunError(run.errorSummary)
+                  })}
+                </span>
+              </div>
             )}
+
             {candidates.length > 0 && (
-              <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-subtle">
-                <span>
-                  {t('historical.identity.verified_official_post')}: {summary.verified}
-                </span>
-                <span>
-                  {t('historical.identity.fan_archive_reference')}: {summary.fan}
-                </span>
-                <span>
-                  {t('historical.identity.probable_official_post')} /{' '}
-                  {t('historical.identity.unverified_candidate')}: {summary.review}
-                </span>
-                <span>{t('historical.candidates.downloadable', { n: summary.downloadable })}</span>
+              <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4">
+                <Stat
+                  label={t('historical.identity.verified_official_post')}
+                  value={summary.verified}
+                  tone={summary.verified > 0 ? 'success' : 'default'}
+                />
+                <Stat
+                  label={t('historical.summary.review')}
+                  value={summary.review}
+                  tone={summary.review > 0 ? 'warning' : 'default'}
+                />
+                <Stat
+                  label={t('historical.identity.fan_archive_reference')}
+                  value={summary.fan}
+                  tone={summary.fan > 0 ? 'warning' : 'default'}
+                />
+                <Stat
+                  label={t('historical.summary.saveable')}
+                  value={summary.saveable}
+                  tone={summary.saveable > 0 ? 'success' : 'default'}
+                />
               </div>
             )}
           </section>
         )}
 
         {run && (
-          <section className="space-y-2">
+          <section className="space-y-2" aria-labelledby="historical-candidates-title">
             <div className="flex items-center gap-2">
-              <h3 className="text-xs font-semibold uppercase tracking-wide text-muted">
+              <ListTree className="h-4 w-4 text-muted" />
+              <h3
+                id="historical-candidates-title"
+                className="text-sm font-semibold text-app"
+              >
                 {t('historical.candidates.title')}
               </h3>
               {candidates.length > 0 && (
@@ -588,7 +854,7 @@ export function HistoricalDiscoveryDialog({
               <HistoricalCandidateList
                 items={candidates}
                 selectedId={selectedCandidateId}
-                loading={candidatesLoading || run.status === 'RUNNING'}
+                loading={candidatesLoading || runActive}
                 onSelect={setSelectedCandidateId}
               />
               {detail ? (
@@ -600,25 +866,34 @@ export function HistoricalDiscoveryDialog({
                   onEnqueue={() => void handleEnqueue()}
                   onOpenLink={(url) => void window.instadown.openExternal(url)}
                   busy={busy}
+                  busyAction={
+                    busyAction === 'inspect' || busyAction === 'enqueue'
+                      ? busyAction
+                      : null
+                  }
                 />
               ) : (
-                <p className="text-sm text-subtle">{t('historical.detail.title')}</p>
+                <div className="flex flex-col items-center justify-center rounded-xl border border-dashed border-app px-4 py-8 text-center">
+                  <ScanSearch className="mb-2 h-6 w-6 text-subtle" />
+                  <p className="text-sm text-subtle">{t('historical.detail.selectHint')}</p>
+                </div>
               )}
             </div>
           </section>
         )}
 
-        {busy && (
-          <div className="flex items-center gap-2 text-xs text-subtle">
-            <Spinner /> {t('historical.run.RUNNING')}
+        <details className="group rounded-lg border border-app bg-app-subtle px-3 py-2">
+          <summary className="flex cursor-pointer list-none items-center gap-1.5 text-xs font-medium text-muted">
+            <ShieldCheck className="h-3.5 w-3.5" />
+            {t('historical.notes.title')}
+            <ChevronDown className="ml-auto h-3.5 w-3.5 transition-transform group-open:rotate-180" />
+          </summary>
+          <div className="mt-2 space-y-1.5 text-xs leading-relaxed text-subtle">
+            <p>{t('historical.notes.honest')}</p>
+            <p>{t('historical.notes.noAutoDownload')}</p>
+            <p>{t('historical.notes.sourceTerms')}</p>
           </div>
-        )}
-
-        <div className="space-y-1 border-t border-app pt-3 text-xs text-subtle">
-          <p>{t('historical.notes.honest')}</p>
-          <p>{t('historical.notes.noAutoDownload')}</p>
-          <p>{t('historical.notes.sourceTerms')}</p>
-        </div>
+        </details>
       </div>
     </Dialog>
   )

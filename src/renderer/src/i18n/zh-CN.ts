@@ -453,7 +453,10 @@ export const zhCN = {
       '从公开索引、搜索 API 与网页档案中发现候选线索。线索不等于原始媒体；保存前会核验来源与许可。',
     targetLabel: '目标 Instagram 用户名',
     targetPlaceholder: '例如 dlwlrma',
+    targetHint: '默认使用当前主页用户名；仅用于本次查询。',
     sourcesTitle: '来源',
+    sourcesNote:
+      '人工导入与公开来源都只产生候选与证据；第三方目录页面需逐站审核；不会向任何来源发送 Instagram 会话。',
     sourceManual: '人工导入',
     sourceBrave: 'Brave Search',
     sourceDirectory: '公开目录页面',
@@ -474,6 +477,7 @@ export const zhCN = {
     directoryPlaceholder: 'https://…（仅已审核域名）',
     directoryNote: '只读取你明确提供的单个页面；不会爬取整站。',
     searchKeyTitle: '搜索 API Key',
+    searchKeyHint: '密钥仅保存在本机（safeStorage 加密）；未配置时 Brave 来源不可用。',
     searchKeyPlaceholder: '粘贴 Brave Search API Key',
     searchKeySave: '保存密钥',
     searchKeyClear: '清除密钥',
@@ -496,18 +500,22 @@ export const zhCN = {
       exportJson: '导出 JSON',
       exportCsv: '导出 CSV',
       openLink: '打开来源页面',
-      refresh: '刷新'
+      refresh: '刷新',
+      dismiss: '关闭提示'
     },
     pastePlaceholder: '每行一个 Instagram 帖子链接或 shortcode，也可粘贴 CSV 表头与数据',
     import: {
       title: '导入预览',
       summary: '共 {total} 行：有效 {valid}，无效 {invalid}，重复候选 {duplicates}',
+      valid: '有效',
+      invalid: '无效',
+      duplicates: '重复',
       fileName: '文件：{name}',
       sampleTitle: '有效记录示例',
       errorsTitle: '无效行',
       errorLine: '第 {line} 行：{message}',
       errorMore: '另有 {n} 条未显示',
-      confirm: '确认导入以上有效记录',
+      confirm: '确认导入（{n} 条有效记录）',
       cancel: '取消',
       empty: '没有可导入的有效记录',
       hint: '导入只创建候选与证据；不会自动下载媒体。'
@@ -518,12 +526,18 @@ export const zhCN = {
       sources: '来源数',
       candidates: '候选数',
       error: '部分来源失败：{detail}',
+      interrupted: '上次查询未完成（应用退出或被中断）。',
+      locked: '查询进行中：目标与来源暂不可修改。',
       PENDING: '等待中',
       RUNNING: '查询中…',
       PARTIAL: '部分完成',
       COMPLETED: '已完成',
       FAILED: '失败',
       CANCELED: '已取消'
+    },
+    summary: {
+      review: '待人工核对',
+      saveable: '可保存资产'
     },
     candidates: {
       title: '候选帖子',
@@ -562,6 +576,7 @@ export const zhCN = {
       taskId: '下载任务',
       inspectHint: '核验只检查文件是否可公开访问，不代表允许保存。',
       selectAsset: '选择此项',
+      selectHint: '从左侧选择候选，查看证据与媒体状态。',
       notDownloadable: '该资产当前不可加入下载队列'
     },
     assetStatus: {
@@ -593,6 +608,7 @@ export const zhCN = {
       user_import: '人工导入'
     },
     notes: {
+      title: '合规与保存边界',
       honest:
         '发现不等于核验：只有在文件真实写入并通过 SHA-256 校验后，才会显示“已保存并校验”。',
       noAutoDownload: '所有下载都需要你明确选择；软件不提供二次分发功能。',

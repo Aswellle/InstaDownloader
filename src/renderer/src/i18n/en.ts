@@ -433,7 +433,10 @@ export const en = {
       'Find candidate clues in public indexes, search APIs and web archives. A clue is not the original media; sources and permissions are verified before saving.',
     targetLabel: 'Target Instagram username',
     targetPlaceholder: 'e.g. dlwlrma',
+    targetHint: 'Defaults to the current profile username; used only for this query.',
     sourcesTitle: 'Sources',
+    sourcesNote:
+      'Manual imports and public sources only produce candidates and evidence; third-party directories need per-site review; no Instagram session is ever sent.',
     sourceManual: 'Manual import',
     sourceBrave: 'Brave Search',
     sourceDirectory: 'Public directory page',
@@ -454,6 +457,7 @@ export const en = {
     directoryPlaceholder: 'https://… (reviewed domains only)',
     directoryNote: 'Reads only the single page you provide; never crawls the whole site.',
     searchKeyTitle: 'Search API key',
+    searchKeyHint: 'Stored locally with safeStorage encryption; Brave stays unavailable until configured.',
     searchKeyPlaceholder: 'Paste a Brave Search API key',
     searchKeySave: 'Save key',
     searchKeyClear: 'Clear key',
@@ -477,19 +481,23 @@ export const en = {
       exportJson: 'Export JSON',
       exportCsv: 'Export CSV',
       openLink: 'Open source page',
-      refresh: 'Refresh'
+      refresh: 'Refresh',
+      dismiss: 'Dismiss'
     },
     pastePlaceholder:
       'One Instagram post URL or shortcode per line; CSV headers and rows are also accepted',
     import: {
       title: 'Import preview',
       summary: '{total} rows: {valid} valid, {invalid} invalid, {duplicates} duplicate candidates',
+      valid: 'Valid',
+      invalid: 'Invalid',
+      duplicates: 'Duplicate',
       fileName: 'File: {name}',
       sampleTitle: 'Valid records sample',
       errorsTitle: 'Invalid rows',
       errorLine: 'Line {line}: {message}',
       errorMore: '{n} more not shown',
-      confirm: 'Import the valid records',
+      confirm: 'Import {n} valid records',
       cancel: 'Cancel',
       empty: 'No valid records to import',
       hint: 'Import only creates candidates and evidence; it never downloads media automatically.'
@@ -500,12 +508,18 @@ export const en = {
       sources: 'Sources',
       candidates: 'Candidates',
       error: 'Some sources failed: {detail}',
+      interrupted: 'The previous query did not finish (app exit or interruption).',
+      locked: 'Query in progress: target and sources are locked.',
       PENDING: 'Pending',
       RUNNING: 'Querying…',
       PARTIAL: 'Partially completed',
       COMPLETED: 'Completed',
       FAILED: 'Failed',
       CANCELED: 'Canceled'
+    },
+    summary: {
+      review: 'Needs review',
+      saveable: 'Saveable assets'
     },
     candidates: {
       title: 'Candidate posts',
@@ -545,6 +559,7 @@ export const en = {
       inspectHint:
         'Verification only checks whether the file is publicly reachable; it does not grant permission to save.',
       selectAsset: 'Select this asset',
+      selectHint: 'Select a candidate on the left to inspect evidence and media state.',
       notDownloadable: 'This asset cannot be queued right now'
     },
     assetStatus: {
@@ -576,6 +591,7 @@ export const en = {
       user_import: 'Manual import'
     },
     notes: {
+      title: 'Compliance and save boundaries',
       honest:
         'Discovery is not verification: “Saved and verified” appears only after bytes are written and the SHA-256 check passes.',
       noAutoDownload:

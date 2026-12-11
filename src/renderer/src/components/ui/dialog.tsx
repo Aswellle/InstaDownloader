@@ -55,8 +55,14 @@ export function Dialog({
     }
     window.addEventListener('keydown', onKey)
     const dialog = dialogRef.current
-    const focusTarget = dialog?.querySelector<HTMLElement>('button, input, [tabindex]:not([tabindex="-1"])')
-    focusTarget?.focus()
+    // 带 autoFocus 的控件已经取得焦点时不再抢焦点；否则保持原行为
+    // （第一个按钮/输入框），避免改变现有设置等弹窗的焦点习惯。
+    if (dialog && !dialog.contains(document.activeElement)) {
+      const focusTarget = dialog.querySelector<HTMLElement>(
+        '[data-autofocus], button, input, [tabindex]:not([tabindex="-1"])'
+      )
+      focusTarget?.focus()
+    }
     return () => {
       window.removeEventListener('keydown', onKey)
       prevFocus?.focus()

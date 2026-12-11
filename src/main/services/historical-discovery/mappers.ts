@@ -65,6 +65,7 @@ export function evidenceView(row: EvidenceRow, sourceDisplayName: string): Histo
     sourceId: row.source_id,
     sourceDisplayName,
     evidenceType: row.evidence_type,
+    claimedAuthor: row.claimed_author,
     sourcePageUrl: row.source_page_url,
     canonicalUrl: row.canonical_url,
     observedAt: row.observed_at,

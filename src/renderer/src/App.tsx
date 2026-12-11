@@ -20,6 +20,7 @@ import { MediaViewer } from '@/components/MediaViewer'
 import { HistoryPanel } from '@/components/HistoryPanel'
 import { LibraryPanel } from '@/components/LibraryPanel'
 import { LibraryFullscreen } from '@/components/LibraryFullscreen'
+import { HistoricalDiscoveryDialog } from '@/components/historical/HistoricalDiscoveryDialog'
 import { ConfirmDialog } from '@/components/ui/confirm-dialog'
 import type { MediaRow } from '@shared/types'
 import { Button, Skeleton, Spinner } from '@/components/ui/primitives'
@@ -69,6 +70,8 @@ export default function App() {
   const [accountOpen, setAccountOpen] = useState(false)
   const [historyOpen, setHistoryOpen] = useState(false)
   const [libraryOpen, setLibraryOpen] = useState(false)
+  /** 历史公开档案发现（独立弹窗；只在主页空状态提供入口） */
+  const [historicalOpen, setHistoricalOpen] = useState(false)
   /** 全屏媒体库：独立视觉模块，网格布局 + 检索 + 批量下载 */
   const [libraryFull, setLibraryFull] = useState(false)
   /** 全屏库的数据（打开时拉取） */
@@ -674,6 +677,14 @@ export default function App() {
                 <div className="flex flex-col items-center justify-center py-16 text-subtle">
                   <LayoutGrid className="mb-2 h-8 w-8" />
                   <span className="text-sm">{t('parse.profileEmpty')}</span>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    className="mt-4"
+                    onClick={() => setHistoricalOpen(true)}
+                  >
+                    <History className="h-4 w-4" /> {t('historical.actions.discover')}
+                  </Button>
                 </div>
               ) : (
                 <GridSkeleton />
@@ -717,7 +728,7 @@ export default function App() {
           {/* 选中操作栏（悬浮于内容之上）。
               有模态面板打开时隐藏：z-30 < 面板的 z-50，但两者会重叠成
               视觉上的"按钮打架"（曾与设置面板底部按钮糊在一起）。 */}
-          {!settingsOpen && !accountOpen && !historyOpen && !libraryOpen && !libraryFull && !viewerItems.length && !libViewer && !historyViewer && (
+          {!settingsOpen && !accountOpen && !historicalOpen && !historyOpen && !libraryOpen && !libraryFull && !viewerItems.length && !libViewer && !historyViewer && (
             <SelectionBar
               count={selected.size}
               total={items.length}
@@ -746,6 +757,11 @@ export default function App() {
         open={accountOpen}
         onClose={() => setAccountOpen(false)}
         onLogin={handleIgLogin}
+      />
+      <HistoricalDiscoveryDialog
+        open={historicalOpen}
+        onClose={() => setHistoricalOpen(false)}
+        defaultUsername={view.mode === 'profile' ? view.page.user.username : undefined}
       />
       <MediaViewer
         items={viewerItems}

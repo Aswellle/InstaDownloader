@@ -446,6 +446,197 @@ export const zhCN = {
     dropHere: '松开以上传链接'
   },
 
+  // ── 历史公开内容发现 ──
+  historical: {
+    title: '查找历史公开档案',
+    subtitle:
+      '从公开索引、搜索 API 与网页档案中发现候选线索。线索不等于原始媒体；保存前会核验来源与许可。',
+    targetLabel: '目标 Instagram 用户名',
+    targetPlaceholder: '例如 dlwlrma',
+    sourcesTitle: '来源',
+    sourceManual: '人工导入',
+    sourceBrave: 'Brave Search',
+    sourceDirectory: '公开目录页面',
+    sourceWayback: 'Wayback Machine',
+    sourceNotes: {
+      manual: 'CSV / JSON / TXT / 粘贴文本，用户可控且可审计',
+      brave: '正式 Web Search API；配置 Key 后才可用',
+      directory: '默认全部待审核；仅允许用户提供且已审核的页面，并先检查 robots',
+      wayback: '只读取公开 CDX 与历史快照的元数据'
+    },
+    sourceStatus: {
+      ready: '可用',
+      not_configured: '未配置',
+      review_required: '待审核',
+      blocked: '受限'
+    },
+    directoryLabel: '公开页面 URL（可选）',
+    directoryPlaceholder: 'https://…（仅已审核域名）',
+    directoryNote: '只读取你明确提供的单个页面；不会爬取整站。',
+    searchKeyTitle: '搜索 API Key',
+    searchKeyPlaceholder: '粘贴 Brave Search API Key',
+    searchKeySave: '保存密钥',
+    searchKeyClear: '清除密钥',
+    searchKeyConfigured: '已配置（{origin}）',
+    searchKeyOrigins: {
+      env: '环境变量',
+      encrypted: '加密存储',
+      session: '仅本次会话'
+    },
+    searchKeySessionNote: '系统加密不可用：密钥仅在本次运行内有效，不会写入磁盘。',
+    actions: {
+      discover: '查找公开历史记录',
+      cancelRun: '取消查询',
+      importFile: '导入 CSV / JSON / TXT',
+      pasteToggle: '粘贴文本',
+      pasteSubmit: '解析粘贴内容',
+      commitImport: '确认导入',
+      inspect: '核验媒体可用性',
+      enqueue: '加入下载队列（{n}）',
+      exportJson: '导出 JSON',
+      exportCsv: '导出 CSV',
+      openLink: '打开来源页面',
+      refresh: '刷新'
+    },
+    pastePlaceholder: '每行一个 Instagram 帖子链接或 shortcode，也可粘贴 CSV 表头与数据',
+    import: {
+      title: '导入预览',
+      summary: '共 {total} 行：有效 {valid}，无效 {invalid}，重复候选 {duplicates}',
+      fileName: '文件：{name}',
+      sampleTitle: '有效记录示例',
+      errorsTitle: '无效行',
+      errorLine: '第 {line} 行：{message}',
+      errorMore: '另有 {n} 条未显示',
+      confirm: '确认导入以上有效记录',
+      cancel: '取消',
+      empty: '没有可导入的有效记录',
+      hint: '导入只创建候选与证据；不会自动下载媒体。'
+    },
+    run: {
+      title: '查询结果',
+      status: '状态',
+      sources: '来源数',
+      candidates: '候选数',
+      error: '部分来源失败：{detail}',
+      PENDING: '等待中',
+      RUNNING: '查询中…',
+      PARTIAL: '部分完成',
+      COMPLETED: '已完成',
+      FAILED: '失败',
+      CANCELED: '已取消'
+    },
+    candidates: {
+      title: '候选帖子',
+      empty: '还没有候选。可以导入线索或查询公开来源。',
+      loading: '正在加载候选…',
+      identity: '归属',
+      evidenceCount: '证据 {n}',
+      assetCount: '媒体 {n}',
+      downloadable: '可保存 {n}',
+      publishedUnknown: '发布时间未知',
+      confidence: {
+        exact: '时间精确',
+        approximate: '时间近似',
+        unknown: '时间未知'
+      }
+    },
+    identity: {
+      verified_official_post: '已证实官方原帖',
+      probable_official_post: '可能为官方原帖',
+      fan_archive_reference: '粉丝档案线索',
+      unverified_candidate: '未核验线索',
+      rejected_mismatch: '明确不符'
+    },
+    detail: {
+      title: '候选详情',
+      evidence: '来源证据',
+      assets: '媒体资产',
+      noEvidence: '暂无证据',
+      noAssets: '没有可用的媒体文件（仅元数据或预览）。',
+      observedAt: '观察时间',
+      authority: '作者声明',
+      rights: '保存许可',
+      rightsBasis: '许可依据',
+      sha256: 'SHA-256',
+      localPath: '本地文件',
+      taskId: '下载任务',
+      inspectHint: '核验只检查文件是否可公开访问，不代表允许保存。',
+      selectAsset: '选择此项',
+      notDownloadable: '该资产当前不可加入下载队列'
+    },
+    assetStatus: {
+      metadata_only: '仅元数据',
+      preview_only: '仅预览',
+      reference_only: '引用未核验',
+      public_copy_available: '公开副本可访问',
+      rights_review_required: '需要许可核查',
+      access_restricted: '访问受限',
+      unavailable: '不可用',
+      queued: '已入队',
+      downloaded_verified: '已保存并校验',
+      download_failed: '下载失败'
+    },
+    rights: {
+      owner_authorized: '账号所有者授权',
+      explicit_license: '明确许可',
+      source_terms_allow_personal_download: '来源条款允许个人保存',
+      personal_reference_unverified: '个人参考（未核实）',
+      unknown: '未知',
+      prohibited: '禁止保存'
+    },
+    evidenceType: {
+      official_index: '官方索引',
+      search_result: '搜索结果',
+      directory_record: '目录记录',
+      fan_archive: '粉丝档案',
+      web_archive: '网页档案',
+      user_import: '人工导入'
+    },
+    notes: {
+      honest:
+        '发现不等于核验：只有在文件真实写入并通过 SHA-256 校验后，才会显示“已保存并校验”。',
+      noAutoDownload: '所有下载都需要你明确选择；软件不提供二次分发功能。',
+      sourceTerms: '你需确保保存行为符合来源条款及适用法律。'
+    },
+    importErrors: {
+      invalid_url: '无效的 Instagram 帖子链接',
+      invalid_shortcode: '无效的 shortcode',
+      missing_post_reference: '缺少帖子链接或 shortcode',
+      invalid_field: '字段格式不合法',
+      invalid_record: '记录结构不合法',
+      invalid_json: 'JSON 格式不合法',
+      too_many_records: '超过单次导入上限'
+    },
+    errors: {
+      invalid: '输入不合法',
+      sourceDisabled: '该来源当前不可用',
+      sourceNotConfigured: '该来源尚未配置',
+      sourceBlocked: '来源被策略拦截（未审核、robots 或访问限制）',
+      rateLimited: '来源限流，请稍后再试',
+      sourceFailed: '来源请求失败',
+      parseChanged: '来源页面结构变化，已停止解析',
+      importEmpty: '没有有效记录',
+      importTooLarge: '文件或文本超过大小限制',
+      importTokenInvalid: '导入预览已过期，请重新导入',
+      runNotFound: '查询记录不存在',
+      candidateNotFound: '候选不存在',
+      assetNotFound: '媒体资产不存在',
+      assetNotDownloadable: '该资产当前不可下载',
+      rightsNotCleared: '保存许可未明确，不能下载',
+      network: '网络请求失败',
+      exportFailed: '导出失败',
+      canceled: '已取消'
+    },
+    toast: {
+      imported: '已导入 {n} 条记录',
+      enqueued: '已加入下载队列：{n} 项',
+      inspected: '媒体核验完成',
+      exported: '已导出：{name}',
+      keySaved: '搜索密钥已保存',
+      keyCleared: '搜索密钥已清除'
+    }
+  },
+
 } as const
 
 export type Dict = typeof zhCN

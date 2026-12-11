@@ -191,6 +191,7 @@ export interface HistoricalEvidenceView {
   sourceId: string
   sourceDisplayName: string
   evidenceType: HistoricalEvidenceType
+  claimedAuthor: string | null
   sourcePageUrl: string
   canonicalUrl: string | null
   observedAt: number

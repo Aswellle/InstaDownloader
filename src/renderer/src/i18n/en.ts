@@ -427,5 +427,199 @@ export const en = {
     dropHere: 'Drop to parse the link'
   },
 
+  historical: {
+    title: 'Discover public history',
+    subtitle:
+      'Find candidate clues in public indexes, search APIs and web archives. A clue is not the original media; sources and permissions are verified before saving.',
+    targetLabel: 'Target Instagram username',
+    targetPlaceholder: 'e.g. dlwlrma',
+    sourcesTitle: 'Sources',
+    sourceManual: 'Manual import',
+    sourceBrave: 'Brave Search',
+    sourceDirectory: 'Public directory page',
+    sourceWayback: 'Wayback Machine',
+    sourceNotes: {
+      manual: 'CSV / JSON / TXT / pasted text; user-controlled and auditable',
+      brave: 'Official Web Search API; available after a key is configured',
+      directory: 'All sites start pending review; only user-supplied reviewed pages, robots checked first',
+      wayback: 'Public CDX and snapshot metadata only'
+    },
+    sourceStatus: {
+      ready: 'Ready',
+      not_configured: 'Not configured',
+      review_required: 'Review required',
+      blocked: 'Blocked'
+    },
+    directoryLabel: 'Public page URL (optional)',
+    directoryPlaceholder: 'https://… (reviewed domains only)',
+    directoryNote: 'Reads only the single page you provide; never crawls the whole site.',
+    searchKeyTitle: 'Search API key',
+    searchKeyPlaceholder: 'Paste a Brave Search API key',
+    searchKeySave: 'Save key',
+    searchKeyClear: 'Clear key',
+    searchKeyConfigured: 'Configured ({origin})',
+    searchKeyOrigins: {
+      env: 'environment variable',
+      encrypted: 'encrypted storage',
+      session: 'this session only'
+    },
+    searchKeySessionNote:
+      'OS encryption is unavailable: the key lives only for this run and is never written to disk.',
+    actions: {
+      discover: 'Discover public history',
+      cancelRun: 'Cancel query',
+      importFile: 'Import CSV / JSON / TXT',
+      pasteToggle: 'Paste text',
+      pasteSubmit: 'Parse pasted text',
+      commitImport: 'Confirm import',
+      inspect: 'Verify media availability',
+      enqueue: 'Add to downloads ({n})',
+      exportJson: 'Export JSON',
+      exportCsv: 'Export CSV',
+      openLink: 'Open source page',
+      refresh: 'Refresh'
+    },
+    pastePlaceholder:
+      'One Instagram post URL or shortcode per line; CSV headers and rows are also accepted',
+    import: {
+      title: 'Import preview',
+      summary: '{total} rows: {valid} valid, {invalid} invalid, {duplicates} duplicate candidates',
+      fileName: 'File: {name}',
+      sampleTitle: 'Valid records sample',
+      errorsTitle: 'Invalid rows',
+      errorLine: 'Line {line}: {message}',
+      errorMore: '{n} more not shown',
+      confirm: 'Import the valid records',
+      cancel: 'Cancel',
+      empty: 'No valid records to import',
+      hint: 'Import only creates candidates and evidence; it never downloads media automatically.'
+    },
+    run: {
+      title: 'Query result',
+      status: 'Status',
+      sources: 'Sources',
+      candidates: 'Candidates',
+      error: 'Some sources failed: {detail}',
+      PENDING: 'Pending',
+      RUNNING: 'Querying…',
+      PARTIAL: 'Partially completed',
+      COMPLETED: 'Completed',
+      FAILED: 'Failed',
+      CANCELED: 'Canceled'
+    },
+    candidates: {
+      title: 'Candidate posts',
+      empty: 'No candidates yet. Import an index or query public sources.',
+      loading: 'Loading candidates…',
+      identity: 'Identity',
+      evidenceCount: '{n} evidence',
+      assetCount: '{n} media',
+      downloadable: '{n} saveable',
+      publishedUnknown: 'Publish time unknown',
+      confidence: {
+        exact: 'Exact time',
+        approximate: 'Approximate time',
+        unknown: 'Unknown time'
+      }
+    },
+    identity: {
+      verified_official_post: 'Verified official post',
+      probable_official_post: 'Probable official post',
+      fan_archive_reference: 'Fan archive reference',
+      unverified_candidate: 'Unverified clue',
+      rejected_mismatch: 'Mismatch'
+    },
+    detail: {
+      title: 'Candidate detail',
+      evidence: 'Source evidence',
+      assets: 'Media assets',
+      noEvidence: 'No evidence yet',
+      noAssets: 'No media file available (metadata or preview only).',
+      observedAt: 'Observed',
+      authority: 'Declared author',
+      rights: 'Save permission',
+      rightsBasis: 'Permission basis',
+      sha256: 'SHA-256',
+      localPath: 'Local file',
+      taskId: 'Download task',
+      inspectHint:
+        'Verification only checks whether the file is publicly reachable; it does not grant permission to save.',
+      selectAsset: 'Select this asset',
+      notDownloadable: 'This asset cannot be queued right now'
+    },
+    assetStatus: {
+      metadata_only: 'Metadata only',
+      preview_only: 'Preview only',
+      reference_only: 'Reference unverified',
+      public_copy_available: 'Public copy reachable',
+      rights_review_required: 'Rights review required',
+      access_restricted: 'Access restricted',
+      unavailable: 'Unavailable',
+      queued: 'Queued',
+      downloaded_verified: 'Saved and verified',
+      download_failed: 'Download failed'
+    },
+    rights: {
+      owner_authorized: 'Owner authorized',
+      explicit_license: 'Explicit license',
+      source_terms_allow_personal_download: 'Source terms allow personal download',
+      personal_reference_unverified: 'Personal reference (unverified)',
+      unknown: 'Unknown',
+      prohibited: 'Prohibited'
+    },
+    evidenceType: {
+      official_index: 'Official index',
+      search_result: 'Search result',
+      directory_record: 'Directory record',
+      fan_archive: 'Fan archive',
+      web_archive: 'Web archive',
+      user_import: 'Manual import'
+    },
+    notes: {
+      honest:
+        'Discovery is not verification: “Saved and verified” appears only after bytes are written and the SHA-256 check passes.',
+      noAutoDownload:
+        'Every download needs your explicit choice; the app offers no redistribution features.',
+      sourceTerms: 'You are responsible for complying with source terms and applicable law.'
+    },
+    importErrors: {
+      invalid_url: 'Invalid Instagram post URL',
+      invalid_shortcode: 'Invalid shortcode',
+      missing_post_reference: 'Missing post URL or shortcode',
+      invalid_field: 'Invalid field format',
+      invalid_record: 'Invalid record shape',
+      invalid_json: 'Invalid JSON',
+      too_many_records: 'Too many records for one import'
+    },
+    errors: {
+      invalid: 'Invalid input',
+      sourceDisabled: 'This source is currently unavailable',
+      sourceNotConfigured: 'This source is not configured yet',
+      sourceBlocked: 'Blocked by policy (unreviewed, robots, or access restriction)',
+      rateLimited: 'The source is rate limiting; try again later',
+      sourceFailed: 'Source request failed',
+      parseChanged: 'The source page changed; parsing stopped',
+      importEmpty: 'No valid records',
+      importTooLarge: 'File or text exceeds the size limit',
+      importTokenInvalid: 'The import preview expired; import again',
+      runNotFound: 'Query run not found',
+      candidateNotFound: 'Candidate not found',
+      assetNotFound: 'Media asset not found',
+      assetNotDownloadable: 'This asset cannot be downloaded right now',
+      rightsNotCleared: 'Save permission is not clear enough to download',
+      network: 'Network request failed',
+      exportFailed: 'Export failed',
+      canceled: 'Canceled'
+    },
+    toast: {
+      imported: 'Imported {n} records',
+      enqueued: 'Added to the download queue: {n}',
+      inspected: 'Media verification complete',
+      exported: 'Exported: {name}',
+      keySaved: 'Search key saved',
+      keyCleared: 'Search key cleared'
+    }
+  },
+
 } as const
 

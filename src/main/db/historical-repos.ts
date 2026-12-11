@@ -503,6 +503,11 @@ export class HistoricalRepos {
       .all(candidateId) as unknown as EvidenceRow[]
   }
 
+  getEvidence(id: string): EvidenceRow | null {
+    const row = this.db.prepare('SELECT * FROM historical_evidence WHERE id = ?').get(id)
+    return (row as EvidenceRow | undefined) ?? null
+  }
+
   // ------------------------------------------------------------------ assets
   upsertAsset(input: {
     candidateId: string

@@ -1,5 +1,5 @@
 import { net, session } from 'electron'
-import type { Transport } from './downloader'
+import { isAllowedRedirectUrl, type Transport } from './downloader'
 
 export const DEFAULT_UA =
   'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36'
@@ -23,6 +23,20 @@ export const netTransport: Transport = (opts) =>
     request.setHeader('Accept', '*/*')
     if (opts.offset > 0) request.setHeader('Range', `bytes=${opts.offset}-`)
     for (const [k, v] of Object.entries(opts.headers ?? {})) request.setHeader(k, v)
+
+    // 可选逐跳重定向校验（仅历史下载传入）。不传时保持原行为：Electron
+    // 自动跟随重定向，现有 Instagram 下载路径完全不变。
+    if (opts.allowedRedirectHosts) {
+      const allowed = opts.allowedRedirectHosts
+      request.on('redirect', (_status, _method, redirectUrl) => {
+        if (!isAllowedRedirectUrl(redirectUrl, allowed)) {
+          request.abort()
+          done(() => reject(new Error('redirect blocked by host allowlist')))
+          return
+        }
+        request.followRedirect()
+      })
+    }
 
     request.on('response', (res) => {
       const status = res.statusCode ?? 0

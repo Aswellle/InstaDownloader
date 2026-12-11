@@ -22,6 +22,13 @@ export interface EnqueueItem {
   indexNo: number
   takenAt?: number | null
   destPath: string
+  /**
+   * 可选请求头覆盖。未提供时沿用原有 Instagram Referer（现有下载
+   * 行为不变）；历史归档传入空对象以避免向第三方来源伪造 Referer。
+   */
+  headers?: Record<string, string>
+  /** 可选重定向 host 白名单；仅历史归档传入 */
+  redirectAllowlist?: readonly string[]
 }
 
 type AbortReason = 'pause' | 'cancel'
@@ -41,6 +48,10 @@ export class TaskManager {
   private speedEma = new Map<string, number>()
   /** 进度落库节流标记（任务 id → 上次落库时间） */
   private dbMarks = new Map<string, number>()
+  /** 可选请求头/重定向白名单（历史归档），不落库；重启后由 lookup 恢复 */
+  private headersByTask = new Map<string, Record<string, string>>()
+  private redirectsByTask = new Map<string, readonly string[]>()
+  private historicalTaskLookup: ((taskId: string) => boolean) | null = null
   private _concurrency = 3
 
   constructor(
@@ -54,6 +65,14 @@ export class TaskManager {
   /** 替换事件出口（如接入节流后的 IPC 发送器） */
   setEmitter(fn: (ev: TaskEvent) => void): void {
     this.emit = fn
+  }
+
+  /**
+   * 重启恢复用：判断任务是否属于历史归档。历史任务不再发送
+   * Instagram Referer，并使用下载 URL 的 host 作为重定向白名单。
+   */
+  setHistoricalTaskLookup(fn: (taskId: string) => boolean): void {
+    this.historicalTaskLookup = fn
   }
 
   get concurrency(): number {
@@ -113,6 +132,10 @@ export class TaskManager {
         error: null,
         created_at: now,
         updated_at: now
+      }
+      if (item.headers !== undefined) this.headersByTask.set(row.id, { ...item.headers })
+      if (item.redirectAllowlist !== undefined) {
+        this.redirectsByTask.set(row.id, [...item.redirectAllowlist])
       }
       this.repos.insertTask(row)
       this.rows.set(row.id, row)
@@ -198,6 +221,8 @@ export class TaskManager {
     }
     this.waiting = this.waiting.filter((x) => x !== id)
     this.rows.delete(id)
+    this.headersByTask.delete(id)
+    this.redirectsByTask.delete(id)
     this.repos.deleteTask(id)
     this.emit({ kind: 'removed', id })
   }
@@ -356,7 +381,8 @@ export class TaskManager {
         url: row.url,
         offset,
         signal,
-        headers: { Referer: 'https://www.instagram.com/' },
+        headers: this.headersFor(row),
+        allowedRedirectHosts: this.redirectHostsFor(row),
         onData: (chunk) =>
           new Promise<void>((res, rej) => {
             if (writeError) return rej(writeError)
@@ -394,6 +420,31 @@ export class TaskManager {
           })
         })
     })
+  }
+
+  /** 默认 Instagram 请求头保持不变；仅显式覆盖/历史任务才改变 */
+  private headersFor(row: TaskRow): Record<string, string> {
+    const explicit = this.headersByTask.get(row.id)
+    if (explicit !== undefined) return explicit
+    if (this.historicalTaskLookup?.(row.id)) return {}
+    return { Referer: 'https://www.instagram.com/' }
+  }
+
+  /**
+   * 重定向白名单：历史任务默认只允许下载 URL 的同一 host；普通
+   * Instagram 任务返回 undefined（沿用原有自动跟随行为）。
+   */
+  private redirectHostsFor(row: TaskRow): readonly string[] | undefined {
+    const explicit = this.redirectsByTask.get(row.id)
+    if (explicit !== undefined) return explicit
+    if (this.historicalTaskLookup?.(row.id)) {
+      try {
+        return [new URL(row.url).hostname.toLowerCase()]
+      } catch {
+        return []
+      }
+    }
+    return undefined
   }
 
   private report(row: TaskRow, absolute: number, total: number): void {

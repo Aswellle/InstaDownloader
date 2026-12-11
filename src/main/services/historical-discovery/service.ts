@@ -609,7 +609,10 @@ export class HistoricalDiscoveryService {
             shortcode: candidate.shortcode ?? 'historical',
             indexNo: asset.media_index + 1,
             takenAt: candidate.published_at,
-            destPath
+            destPath,
+            // 历史来源不伪造 Instagram Referer；重定向仅允许同一 host
+            headers: {},
+            redirectAllowlist: [checked.hostname]
           }
         ])
         if (!task) {

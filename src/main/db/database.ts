@@ -1,4 +1,5 @@
 import { DatabaseSync } from 'node:sqlite'
+import { HISTORICAL_SCHEMA } from './historical-schema'
 
 /**
  * SQLite 数据层（docs/08）。Electron 内置 node:sqlite，无需原生编译。
@@ -65,6 +66,8 @@ export function openDatabase(dbPath: string): DB {
   db.exec('PRAGMA journal_mode = WAL;')
   db.exec('PRAGMA synchronous = NORMAL;')
   db.exec(SCHEMA)
+  // 历史发现子系统：仅新增表/索引，重复执行幂等，不改动既有表
+  db.exec(HISTORICAL_SCHEMA)
   runMigrations(db)
   return db
 }

@@ -68,6 +68,7 @@ export function openDatabase(dbPath: string): DB {
   db.exec(SCHEMA)
   // 历史发现子系统：仅新增表/索引，重复执行幂等，不改动既有表
   db.exec(HISTORICAL_SCHEMA)
+  runHistoricalMigrations(db)
   runMigrations(db)
   return db
 }
@@ -83,6 +84,20 @@ export function openDatabase(dbPath: string): DB {
  * 媒体库展示的依据（JOIN history），悬空引用会让该媒体从库里整体
  * 消失。历史行自身有路径与文件，重定向后下载历史不受影响。
  */
+/**
+ * 历史发现表的增量列（CREATE TABLE IF NOT EXISTS 不会为已存在的表补列）。
+ * 幂等：只在列缺失时 ALTER TABLE；不触碰既有数据。
+ */
+export function runHistoricalMigrations(db: DB): void {
+  const addColumn = (table: string, column: string, ddl: string): void => {
+    const cols = db.prepare(`PRAGMA table_info(${table})`).all() as Array<{ name: string }>
+    if (cols.length > 0 && !cols.some((c) => c.name === column)) {
+      db.exec(`ALTER TABLE ${table} ADD COLUMN ${ddl}`)
+    }
+  }
+  addColumn('historical_evidence', 'claimed_author', 'claimed_author TEXT')
+}
+
 export function runMigrations(db: DB): void {
   // 悬空/待删行的 id 比保留行长（累积后缀），保留行是它的前缀 ——
   // 用 instr(悬空id, 保留id) = 1 找前缀匹配，MIN 取最短规范行。

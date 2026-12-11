@@ -79,6 +79,7 @@ export interface EvidenceRow {
   source_id: string
   source_record_key: string | null
   evidence_type: HistoricalEvidenceType
+  claimed_author: string | null
   source_page_url: string
   canonical_url: string | null
   observed_at: number
@@ -136,6 +137,7 @@ export interface InsertEvidenceInput {
   sourceId: string
   sourceRecordKey: string
   evidenceType: HistoricalEvidenceType
+  claimedAuthor?: string | null
   sourcePageUrl: string
   canonicalUrl?: string | null
   observedAt: number
@@ -471,9 +473,9 @@ export class HistoricalRepos {
       .prepare(
         `INSERT INTO historical_evidence
            (id, candidate_id, run_id, source_id, source_record_key, evidence_type,
-            source_page_url, canonical_url, observed_at, published_at_claim,
+            claimed_author, source_page_url, canonical_url, observed_at, published_at_claim,
             published_at_confidence, raw_evidence_json, content_hash, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
       )
       .run(
         id,
@@ -482,6 +484,7 @@ export class HistoricalRepos {
         input.sourceId,
         input.sourceRecordKey,
         input.evidenceType,
+        input.claimedAuthor ?? null,
         input.sourcePageUrl,
         input.canonicalUrl ?? null,
         input.observedAt,

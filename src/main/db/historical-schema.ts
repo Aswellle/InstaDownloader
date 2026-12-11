@@ -60,6 +60,7 @@ CREATE TABLE IF NOT EXISTS historical_evidence (
   source_id TEXT NOT NULL,
   source_record_key TEXT,
   evidence_type TEXT NOT NULL,
+  claimed_author TEXT,
   source_page_url TEXT NOT NULL,
   canonical_url TEXT,
   observed_at INTEGER NOT NULL,

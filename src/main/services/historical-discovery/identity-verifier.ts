@@ -1,0 +1,74 @@
+import type {
+  HistoricalEvidenceType,
+  HistoricalIdentityStatus,
+  HistoricalTarget
+} from '@shared/historical'
+import { normalizeUsername } from './url-normalizer'
+
+/**
+ * 归属裁决：基于“来源记录明确声明的作者 + 来源类型”，不做浮点打分。
+ *
+ * - 结构化来源（人工导入 / 官方索引 / 目录记录）明确 owner 与目标一致
+ *   → verified_official_post。
+ * - 搜索摘要、网页快照、粉丝档案的同类声明 → probable（二手证据）。
+ * - 多个独立来源但都无作者字段 → probable（支持但没有直接 owner 证据）。
+ * - 粉丝档案线索 → fan_archive_reference，单独分组。
+ * - 只有明确指向其他作者的记录 → rejected_mismatch。
+ *
+ * 禁止用 caption / snippet 文本推断归属：本函数只读取结构化作者字段。
+ */
+
+export interface IdentityEvidence {
+  sourceId: string
+  evidenceType: HistoricalEvidenceType
+  claimedAuthor?: string | null
+}
+
+const STRUCTURED = new Set<HistoricalEvidenceType>([
+  'user_import',
+  'official_index',
+  'directory_record'
+])
+
+export function verifyIdentity(
+  evidence: readonly IdentityEvidence[],
+  target: HistoricalTarget
+): HistoricalIdentityStatus {
+  const targetSet = new Set(
+    [target.username, ...target.aliases].map((s) => s.toLowerCase()).filter(Boolean)
+  )
+
+  let verified = false
+  let probable = false
+  let fan = false
+  let mismatch = false
+  let authorless = false
+  const sources = new Set<string>()
+
+  for (const e of evidence) {
+    sources.add(e.sourceId)
+    if (e.evidenceType === 'fan_archive') fan = true
+    const author = normalizeUsername(e.claimedAuthor ?? '')
+    if (!author) {
+      authorless = true
+      continue
+    }
+    if (targetSet.has(author)) {
+      if (STRUCTURED.has(e.evidenceType)) verified = true
+      else probable = true
+    } else {
+      mismatch = true
+      if (e.evidenceType === 'fan_archive') fan = true
+    }
+  }
+
+  if (verified) return 'verified_official_post'
+  if (probable) return 'probable_official_post'
+  if (fan) return 'fan_archive_reference'
+  if (evidence.length === 0) return 'unverified_candidate'
+  // 有明确的其他作者声明时，不能用“来源数量”升级为 probable：
+  // 无作者的来源不构成支持；只有全部声明都落在其他作者才判 rejected。
+  if (mismatch) return authorless ? 'unverified_candidate' : 'rejected_mismatch'
+  if (sources.size >= 2) return 'probable_official_post'
+  return 'unverified_candidate'
+}

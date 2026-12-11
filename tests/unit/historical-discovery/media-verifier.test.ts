@@ -1,0 +1,166 @@
+import { describe, expect, it } from 'vitest'
+import {
+  MediaVerifier,
+  type MediaRequestFn,
+  type MediaRequestOptions
+} from '../../../src/main/services/historical-discovery/media-verifier'
+import type { LookupFn } from '../../../src/main/services/historical-discovery/source-policy'
+
+/**
+ * 媒体核验：注入假 HTTP 与假 DNS，覆盖重定向逐跳校验、状态映射、
+ * MIME/大小判断。测试不访问真实网络。
+ */
+
+const publicLookup: LookupFn = async () => [{ address: '93.184.216.34', family: 4 }]
+
+function verifier(
+  request: MediaRequestFn,
+  opts: { lookup?: LookupFn; maxBytes?: number } = {}
+): MediaVerifier {
+  return new MediaVerifier({ request, lookup: opts.lookup ?? publicLookup, maxBytes: opts.maxBytes })
+}
+
+function okResponse(headers: Record<string, string>): { status: number; headers: Record<string, string> } {
+  return { status: 200, headers }
+}
+
+describe('MediaVerifier', () => {
+  it('200 图像 → public_copy_available，HEAD 单次请求', async () => {
+    const calls: Array<{ url: string; method: string }> = []
+    const request: MediaRequestFn = async (url, opts) => {
+      calls.push({ url, method: opts.method })
+      return okResponse({ 'content-type': 'image/jpeg', 'content-length': '1234' })
+    }
+    const r = await verifier(request).verify({
+      url: 'https://cdn.example/a.jpg',
+      allowedHosts: ['cdn.example']
+    })
+    expect(r).toMatchObject({
+      ok: true,
+      status: 'public_copy_available',
+      mimeType: 'image/jpeg',
+      byteSize: 1234,
+      finalUrl: 'https://cdn.example/a.jpg'
+    })
+    expect(calls).toEqual([{ url: 'https://cdn.example/a.jpg', method: 'HEAD' }])
+  })
+
+  it('HEAD 405 时退回单字节 Range GET，并读取 content-range 总大小', async () => {
+    const methods: string[] = []
+    const request: MediaRequestFn = async (_url, opts: MediaRequestOptions) => {
+      methods.push(opts.method)
+      if (opts.method === 'HEAD') return { status: 405, headers: {} as Record<string, string> }
+      return {
+        status: 206,
+        headers: { 'content-type': 'video/mp4', 'content-range': 'bytes 0-0/5000' }
+      }
+    }
+    const r = await verifier(request).verify({
+      url: 'https://cdn.example/v.mp4',
+      allowedHosts: ['cdn.example']
+    })
+    expect(r).toMatchObject({ ok: true, byteSize: 5000, mimeType: 'video/mp4' })
+    expect(methods).toEqual(['HEAD', 'GET'])
+  })
+
+  it('重定向逐跳校验：同 host 跟随，跨 host 拒绝', async () => {
+    const seen: string[] = []
+    const request: MediaRequestFn = async (url) => {
+      seen.push(url)
+      if (url === 'https://cdn.example/start.jpg') {
+        return { status: 302, headers: { location: '/final.jpg' } }
+      }
+      if (url === 'https://cdn.example/final.jpg') {
+        return okResponse({ 'content-type': 'image/png', 'content-length': '10' })
+      }
+      return { status: 500, headers: {} }
+    }
+    const same = await verifier(request).verify({
+      url: 'https://cdn.example/start.jpg',
+      allowedHosts: ['cdn.example']
+    })
+    expect(same.ok).toBe(true)
+    expect(same.ok && same.finalUrl).toBe('https://cdn.example/final.jpg')
+
+    seen.length = 0
+    const cross: MediaRequestFn = async () => ({
+      status: 302,
+      headers: { location: 'https://evil.example/a.jpg' }
+    })
+    const r = await verifier(cross).verify({
+      url: 'https://cdn.example/a.jpg',
+      allowedHosts: ['cdn.example']
+    })
+    expect(r).toMatchObject({ ok: false, status: 'access_restricted', reason: 'host' })
+    expect(seen).toHaveLength(0)
+  })
+
+  it('401/403/429/404 映射为明确的非成功状态', async () => {
+    const make = (status: number): MediaRequestFn => async () => ({ status, headers: {} })
+    await expect(
+      verifier(make(403)).verify({ url: 'https://cdn.example/a.jpg', allowedHosts: ['cdn.example'] })
+    ).resolves.toMatchObject({ ok: false, status: 'access_restricted', reason: 'http_403', httpStatus: 403 })
+    await expect(
+      verifier(make(429)).verify({ url: 'https://cdn.example/a.jpg', allowedHosts: ['cdn.example'] })
+    ).resolves.toMatchObject({ ok: false, status: 'access_restricted', reason: 'rate_limited' })
+    await expect(
+      verifier(make(404)).verify({ url: 'https://cdn.example/a.jpg', allowedHosts: ['cdn.example'] })
+    ).resolves.toMatchObject({ ok: false, status: 'unavailable', reason: 'http_404' })
+  })
+
+  it('MIME 不符/缺失、空文件、超大文件', async () => {
+    const respond = (headers: Record<string, string>): MediaRequestFn => async () => okResponse(headers)
+    await expect(
+      verifier(respond({ 'content-type': 'text/html', 'content-length': '10' })).verify({
+        url: 'https://cdn.example/a.jpg',
+        allowedHosts: ['cdn.example']
+      })
+    ).resolves.toMatchObject({ ok: false, status: 'unavailable', reason: 'mime_mismatch' })
+
+    await expect(
+      verifier(respond({ 'content-length': '10' })).verify({
+        url: 'https://cdn.example/a.jpg',
+        allowedHosts: ['cdn.example']
+      })
+    ).resolves.toMatchObject({ ok: false, status: 'reference_only', reason: 'mime_unknown' })
+
+    await expect(
+      verifier(respond({ 'content-type': 'image/jpeg', 'content-length': '0' })).verify({
+        url: 'https://cdn.example/a.jpg',
+        allowedHosts: ['cdn.example']
+      })
+    ).resolves.toMatchObject({ ok: false, status: 'unavailable', reason: 'empty_file' })
+
+    await expect(
+      verifier(respond({ 'content-type': 'image/jpeg', 'content-length': '999' }), { maxBytes: 100 }).verify({
+        url: 'https://cdn.example/a.jpg',
+        allowedHosts: ['cdn.example']
+      })
+    ).resolves.toMatchObject({ ok: false, status: 'unavailable', reason: 'too_large' })
+  })
+
+  it('私网解析、重定向循环、网络错误都拒绝且不发请求或及时停止', async () => {
+    let called = 0
+    const request: MediaRequestFn = async () => {
+      called++
+      return { status: 302, headers: { location: 'https://cdn.example/loop.jpg' } }
+    }
+    await expect(
+      verifier(request, {
+        lookup: async () => [{ address: '127.0.0.1', family: 4 }]
+      }).verify({ url: 'https://cdn.example/a.jpg', allowedHosts: ['cdn.example'] })
+    ).resolves.toMatchObject({ ok: false, status: 'access_restricted', reason: 'private_address' })
+    expect(called).toBe(0)
+
+    await expect(
+      verifier(request).verify({ url: 'https://cdn.example/loop.jpg', allowedHosts: ['cdn.example'] })
+    ).resolves.toMatchObject({ ok: false, status: 'unavailable', reason: 'too_many_redirects' })
+
+    const thrower: MediaRequestFn = async () => {
+      throw new Error('boom')
+    }
+    await expect(
+      verifier(thrower).verify({ url: 'https://cdn.example/a.jpg', allowedHosts: ['cdn.example'] })
+    ).resolves.toMatchObject({ ok: false, status: 'unavailable', reason: 'network' })
+  })
+})

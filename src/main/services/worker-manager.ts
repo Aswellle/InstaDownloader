@@ -56,6 +56,7 @@ export class WorkerManager extends EventEmitter {
   private started = false
   private starting: Promise<void> | null = null
   private restarts = 0
+  private restartTimer: ReturnType<typeof setTimeout> | null = null
   private sessionCookie: string | null = null
 
   constructor(private dir = resolveWorkerDir()) {
@@ -105,15 +106,7 @@ export class WorkerManager extends EventEmitter {
     // spawn 失败/进程错误必须显式处理：EventEmitter 的 'error' 无人监听
     // 会以未捕获异常直接终止主进程（spawn 失败时可能没有 exit 事件）。
     proc.on('error', (err: Error) => {
-      this.emit('log', 'error', `worker process error: ${err.message}`)
-      this.rejectAll(new WorkerDownError(`worker process error: ${err.message}`))
-      // spawn/kill 失败可能不会再有 exit 事件；清掉 ready 状态，避免
-      // call() 继续写入一个不可用的子进程。
-      if (this.proc === proc) {
-        this.proc = null
-        this.started = false
-        this.emit('down')
-      }
+      this.failProc(proc, `worker process error: ${err.message}`)
     })
 
     // 子进程死亡到 exit 回调之间存在窗口：向断管写入触发 EPIPE，
@@ -138,17 +131,7 @@ export class WorkerManager extends EventEmitter {
       this.emit('log', 'debug', d.trim())
     })
     proc.on('exit', (code) => {
-      this.proc = null
-      this.started = false
-      this.rejectAll(new WorkerDownError(`worker exited (code=${code})`))
-      if (this.restarts < 5) {
-        const delay = Math.min(1000 * 2 ** this.restarts, 15000)
-        this.restarts += 1
-        this.emit('log', 'warn', `worker exited, restarting in ${delay}ms`)
-        setTimeout(() => this.start().catch(() => {}), delay)
-      } else {
-        this.emit('down')
-      }
+      this.failProc(proc, `worker exited (code=${code})`)
     })
 
     // 握手/会话同步失败必须清理刚拉起的进程：留着它不仅泄漏，
@@ -211,6 +194,34 @@ export class WorkerManager extends EventEmitter {
     }
   }
 
+  /**
+   * 进程 error/exit 共用的失败路径。只有当前进程能触发一次：旧进程迟到
+   * 的 error/exit 不会清空新进程状态，也不会重复安排重启。第一个事件
+   * 负责 reject、清理和退避重启；第二个事件因 this.proc 已变而直接返回。
+   */
+  private failProc(proc: ChildProcessWithoutNullStreams, reason: string): void {
+    if (this.proc !== proc) return
+    this.proc = null
+    this.started = false
+    this.emit('log', 'error', reason)
+    this.rejectAll(new WorkerDownError(reason))
+    if (this.restartTimer) {
+      clearTimeout(this.restartTimer)
+      this.restartTimer = null
+    }
+    if (this.restarts < 5) {
+      const delay = Math.min(1000 * 2 ** this.restarts, 15000)
+      this.restarts += 1
+      this.emit('log', 'warn', `worker exited, restarting in ${delay}ms`)
+      this.restartTimer = setTimeout(() => {
+        this.restartTimer = null
+        this.start().catch(() => {})
+      }, delay)
+    } else {
+      this.emit('down')
+    }
+  }
+
   private rejectAll(err: Error): void {
     for (const [, p] of this.pending) {
       clearTimeout(p.timer)
@@ -248,6 +259,10 @@ export class WorkerManager extends EventEmitter {
 
   async stop(): Promise<void> {
     this.restarts = 99 // 阻止自动重启
+    if (this.restartTimer) {
+      clearTimeout(this.restartTimer)
+      this.restartTimer = null
+    }
     const proc = this.proc
     this.proc = null
     this.started = false

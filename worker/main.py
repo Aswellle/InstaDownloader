@@ -12,6 +12,13 @@ import sys
 import threading
 import traceback
 
+# stderr 只承载诊断信息。Windows 下控制台编码可能是 GBK，traceback
+# 中的非 ASCII 字符不应让错误处理路径再次抛 UnicodeEncodeError。
+try:
+    sys.stderr.reconfigure(errors="backslashreplace")
+except (AttributeError, ValueError):
+    pass
+
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from igclient import WorkerError  # noqa: E402

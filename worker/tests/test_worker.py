@@ -9,8 +9,6 @@ import unittest
 from unittest import mock
 
 WORKER = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "main.py")
-sys.path.insert(0, os.path.dirname(WORKER))
-import main as worker_main  # noqa: E402
 
 
 class TestWorkerProtocol(unittest.TestCase):
@@ -66,6 +64,13 @@ class TestWorkerProtocol(unittest.TestCase):
 class TestWorkerEncoding(unittest.TestCase):
     def test_send_is_ascii_safe_on_gbk_stdout(self):
         """Windows 控制台/管道可能是 GBK；非 ASCII 帧不能抛 UnicodeEncodeError。"""
+        # 仅在本测试内导入 worker 模块，避免收集阶段就执行 main.py 的
+        # 路径注入与 provider 初始化，影响同一进程里的其他测试。
+        sys.path.insert(0, os.path.dirname(WORKER))
+        try:
+            import main as worker_main
+        finally:
+            sys.path.pop(0)
         buf = io.BytesIO()
         wrapper = io.TextIOWrapper(buf, encoding="gbk", write_through=True)
         with mock.patch.object(worker_main.sys, "stdout", wrapper):

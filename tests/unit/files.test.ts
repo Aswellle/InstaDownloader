@@ -46,6 +46,21 @@ describe('planPath', () => {
     expect(basename(second)).toBe('v-3.mp4')
     expect(existsSync(first)).toBe(true)
   })
+
+  it('半成品 .part 也参与重名避让', () => {
+    const dir = join(root, 'partial', '2026-01-01', 'images')
+    mkdirSync(dir, { recursive: true })
+    writeFileSync(join(dir, 'p.jpg.part'), 'x')
+    const p = planPath({
+      root,
+      author: 'partial',
+      takenAt: new Date('2026-01-01').getTime(),
+      type: 'image',
+      base: 'p',
+      ext: 'jpg'
+    })
+    expect(basename(p)).toBe('p-2.jpg')
+  })
 })
 
 describe('extFromUrl', () => {

@@ -1,6 +1,6 @@
 import { describe, expect, it, beforeAll, afterAll } from 'vitest'
 import { DatabaseSync } from 'node:sqlite'
-import { mkdtempSync, rmSync, existsSync, statSync } from 'node:fs'
+import { mkdtempSync, rmSync, existsSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { openDatabase } from '../../src/main/db/database'
@@ -101,7 +101,7 @@ describe('TaskManager 状态机', () => {
       }
       opts.onResponse?.({ status: 206, total: 200 })
       opts.onData(Buffer.alloc(120, 2))
-      return { status: 206, total: 200 }
+      return { status: 206, total: 200, rangeStart: 80 }
     }
     const tm = new TaskManager(repos, transport)
     const [task] = tm.enqueue(items(dir, 1))
@@ -115,6 +115,179 @@ describe('TaskManager 状态机', () => {
     tm.resume(task.id)
     await waitFor(() => tm.get(task.id)!.status === 'SUCCESS')
     expect(statSync(task.dest_path!).size).toBe(200)
+  })
+
+  it('206 起始字节错位时丢弃 .part 并从 0 重下', async () => {
+    const dest = join(dir, 'range-mismatch.bin')
+    writeFileSync(`${dest}.part`, Buffer.alloc(80, 1))
+    let calls = 0
+    const transport: Transport = async (opts) => {
+      calls++
+      if (calls === 1) {
+        opts.onResponse?.({ status: 206, total: 200 })
+        opts.onData(Buffer.alloc(200, 2))
+        return { status: 206, total: 200, rangeStart: 0 }
+      }
+      opts.onResponse?.({ status: 200, total: 200 })
+      opts.onData(Buffer.alloc(200, 3))
+      return { status: 200, total: 200 }
+    }
+    const tm = new TaskManager(repos, transport)
+    const [task] = tm.enqueue([{ ...items(dir, 1)[0], destPath: dest }])
+    await waitFor(() => tm.get(task.id)!.status === 'SUCCESS', 15000)
+    expect(statSync(dest).size).toBe(200)
+    expect(calls).toBe(2)
+  })
+
+  it('响应提前结束不会冒充成功，按 Range 续传补齐', async () => {
+    const dest = join(dir, 'truncated.bin')
+    let calls = 0
+    const transport: Transport = async (opts) => {
+      calls++
+      if (calls === 1) {
+        opts.onResponse?.({ status: 200, total: 200 })
+        opts.onData(Buffer.alloc(50, 1))
+        return { status: 200, total: 200 }
+      }
+      opts.onResponse?.({ status: 206, total: 200 })
+      opts.onData(Buffer.alloc(150, 2))
+      return { status: 206, total: 200, rangeStart: 50 }
+    }
+    const tm = new TaskManager(repos, transport)
+    const [task] = tm.enqueue([{ ...items(dir, 1)[0], destPath: dest }])
+    await waitFor(() => tm.get(task.id)!.status === 'SUCCESS', 15000)
+    expect(statSync(dest).size).toBe(200)
+    expect(calls).toBe(2)
+  })
+
+  it('416/超大 .part 会被清理并从 0 重下', async () => {
+    const dest = join(dir, 'oversized.bin')
+    writeFileSync(`${dest}.part`, Buffer.alloc(300, 1))
+    let calls = 0
+    const transport: Transport = async (opts) => {
+      calls++
+      if (calls === 1) return { status: 416, total: null }
+      opts.onResponse?.({ status: 200, total: 100 })
+      opts.onData(Buffer.alloc(100, 2))
+      return { status: 200, total: 100 }
+    }
+    const tm = new TaskManager(repos, transport)
+    const [task] = tm.enqueue([{ ...items(dir, 1)[0], destPath: dest }])
+    await waitFor(() => tm.get(task.id)!.status === 'SUCCESS', 15000)
+    expect(statSync(dest).size).toBe(100)
+    expect(calls).toBe(2)
+  })
+
+  it('暂停后取消会清理 .part', async () => {
+    const gate: Array<() => void> = []
+    const transport: Transport = async (opts) => {
+      opts.onResponse?.({ status: 200, total: 200 })
+      opts.onData(Buffer.alloc(50, 1))
+      await new Promise<void>((r) => gate.push(r))
+      return { status: 200, total: 200 }
+    }
+    const tm = new TaskManager(repos, transport)
+    const dest = join(dir, 'pause-cancel.bin')
+    const [task] = tm.enqueue([{ ...items(dir, 1)[0], destPath: dest }])
+    await waitFor(() => tm.get(task.id)!.status === 'DOWNLOADING')
+    tm.pause(task.id)
+    await waitFor(() => tm.get(task.id)!.status === 'PAUSED')
+    const part = `${dest}.part`
+    expect(existsSync(part)).toBe(true)
+    tm.cancel(task.id)
+    expect(tm.get(task.id)!.status).toBe('CANCELED')
+    expect(existsSync(part)).toBe(false)
+    gate.forEach((r) => r())
+  })
+
+  it('暂停后立即取消最终保持 CANCELED', async () => {
+    const gate: Array<() => void> = []
+    const transport: Transport = async (opts) => {
+      opts.onResponse?.({ status: 200, total: 200 })
+      opts.onData(Buffer.alloc(50, 1))
+      await new Promise<void>((r) => gate.push(r))
+      return { status: 200, total: 200 }
+    }
+    const tm = new TaskManager(repos, transport)
+    const dest = join(dir, 'pause-cancel-race.bin')
+    const [task] = tm.enqueue([{ ...items(dir, 1)[0], destPath: dest }])
+    await waitFor(() => tm.get(task.id)!.status === 'DOWNLOADING')
+    tm.pause(task.id)
+    tm.cancel(task.id)
+    gate.forEach((r) => r())
+    await waitFor(() => tm.get(task.id)!.status === 'CANCELED')
+    await new Promise((r) => setTimeout(r, 50))
+    expect(tm.get(task.id)!.status).toBe('CANCELED')
+  })
+
+  it('同 destPath 的活动任务阻止重复入队', async () => {
+    const gate: Array<() => void> = []
+    const transport: Transport = async (opts) => {
+      opts.onResponse?.({ status: 200, total: 100 })
+      opts.onData(Buffer.alloc(100, 1))
+      await new Promise<void>((r) => gate.push(r))
+      return { status: 200, total: 100 }
+    }
+    const tm = new TaskManager(repos, transport)
+    const dest = join(dir, 'same-dest.bin')
+    const [first] = tm.enqueue([{ ...items(dir, 1)[0], destPath: dest }])
+    const second = tm.enqueue([{ ...items(dir, 2)[1], destPath: dest }])
+    expect(second).toHaveLength(0)
+    gate.forEach((r) => r())
+    await waitFor(() => tm.get(first.id)!.status === 'SUCCESS')
+  })
+
+  it('退避期间暂停不会发起新请求', async () => {
+    let calls = 0
+    const transport: Transport = async () => {
+      calls++
+      throw new Error('boom')
+    }
+    const tm = new TaskManager(repos, transport)
+    const dest = join(dir, 'backoff-pause.bin')
+    const [task] = tm.enqueue([{ ...items(dir, 1)[0], destPath: dest }])
+    await waitFor(() => calls === 1)
+    tm.pause(task.id)
+    await new Promise((r) => setTimeout(r, 1200))
+    expect(calls).toBe(1)
+    expect(tm.get(task.id)!.status).toBe('PAUSED')
+  })
+
+  it('终态任务不能被 cancel 改标', async () => {
+    const tm = new TaskManager(repos, autoTransport)
+    const dest = join(dir, 'terminal-cancel.bin')
+    const [task] = tm.enqueue([{ ...items(dir, 1)[0], destPath: dest }])
+    await waitFor(() => tm.get(task.id)!.status === 'SUCCESS')
+    tm.cancel(task.id)
+    expect(tm.get(task.id)!.status).toBe('SUCCESS')
+  })
+
+  it('restore 补发 PAUSED/FAILED 的 created 事件', () => {
+    const db2 = openDatabase(':memory:')
+    const repos2 = new Repos(db2)
+    const base = {
+      media_id: 'm', url: 'https://cdn/x', author: 'a', type: 'image' as const,
+      shortcode: 's', index_no: 1, progress: 0, speed: 0, downloaded: 0,
+      total: 100, error: null, created_at: 1, updated_at: 1
+    }
+    repos2.insertTask({
+      ...base, id: 't-restore-paused', status: 'PAUSED',
+      dest_path: join(dir, 'restored-paused.bin')
+    })
+    repos2.insertTask({
+      ...base, id: 't-restore-failed', status: 'FAILED',
+      dest_path: join(dir, 'restored-failed.bin')
+    })
+    const events: TaskEvent[] = []
+    const tm = new TaskManager(repos2, autoTransport, (e) => events.push(e))
+    tm.restore()
+    expect(events).toContainEqual(
+      expect.objectContaining({ kind: 'created', id: 't-restore-paused', status: 'PAUSED' })
+    )
+    expect(events).toContainEqual(
+      expect.objectContaining({ kind: 'created', id: 't-restore-failed', status: 'FAILED' })
+    )
+    db2.close()
   })
 
   it('失败自动重试直至成功', async () => {

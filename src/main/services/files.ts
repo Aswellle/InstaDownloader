@@ -49,7 +49,8 @@ export function planPath(opts: {
   const ext = opts.ext.replace(/^\./, '')
   let candidate = `${sanitizeFilename(opts.base)}.${ext}`
   let n = 1
-  while (existsSync(join(dir, candidate))) {
+  // 同时避让已存在的最终文件和半成品 .part，避免两个任务共用一条路径。
+  while (existsSync(join(dir, candidate)) || existsSync(join(dir, `${candidate}.part`))) {
     n += 1
     candidate = `${sanitizeFilename(opts.base)}-${n}.${ext}`
   }

@@ -22,6 +22,8 @@ export interface TransferResult {
   status: number
   /** 服务器声明的完整资源大小；未知为 null */
   total: number | null
+  /** 206 响应 Content-Range 的起始字节；200 或无法解析时为 null */
+  rangeStart?: number | null
 }
 
 export type Transport = (opts: TransferStart) => Promise<TransferResult>

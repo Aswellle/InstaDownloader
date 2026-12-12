@@ -41,10 +41,16 @@ export const netTransport: Transport = (opts) =>
     request.on('response', (res) => {
       const status = res.statusCode ?? 0
       let total: number | null = null
+      let rangeStart: number | null = null
       const rangeHeader = res.headers['content-range']
       if (typeof rangeHeader === 'string') {
-        const t = parseInt(rangeHeader.split('/')[1] ?? '', 10)
-        if (Number.isFinite(t)) total = t
+        // Content-Range: bytes <start>-<end>/<total|*>；start 用于验证
+        // 续传响应确实从请求的 offset 开始，不能只取总大小。
+        const m = /^bytes\s+(\d+)-(\d+)\/(\d+|\*)$/i.exec(rangeHeader.trim())
+        if (m) {
+          rangeStart = Number(m[1])
+          total = m[3] === '*' ? null : Number(m[3])
+        }
       } else {
         const len = res.headers['content-length']
         const t = parseInt(String(len ?? ''), 10)
@@ -64,7 +70,7 @@ export const netTransport: Transport = (opts) =>
           done(() => reject(e as Error))
         }
       })
-      res.on('end', () => done(() => resolve({ status, total })))
+      res.on('end', () => done(() => resolve({ status, total, rangeStart })))
       res.on('error', (e: Error) => done(() => reject(e)))
     })
     request.on('error', (e) => done(() => reject(e)))

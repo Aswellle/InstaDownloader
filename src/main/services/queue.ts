@@ -39,6 +39,13 @@ class TaskAbort extends Error {
   }
 }
 
+/** .part 与响应范围不一致/已越界：丢弃半成品并从 0 重下 */
+class RangeRestart extends Error {
+  constructor() {
+    super('range restart required')
+  }
+}
+
 export class TaskManager {
   private rows = new Map<string, TaskRow>()
   private waiting: string[] = []
@@ -91,14 +98,22 @@ export class TaskManager {
     this.repos.resetDownloadingToWaiting()
     for (const row of this.repos.listResumable()) {
       this.rows.set(row.id, row)
-      if (row.status === 'PAUSED') continue
+      if (row.status === 'PAUSED') {
+        this.emit({ kind: 'created', id: row.id, status: 'PAUSED', destPath: row.dest_path ?? undefined })
+        continue
+      }
       this.repos.updateTask(row.id, { status: 'WAITING', speed: 0, error: null })
       row.status = 'WAITING'
       this.waiting.push(row.id)
       this.emit({ kind: 'created', id: row.id, status: 'WAITING', destPath: row.dest_path ?? undefined })
     }
     for (const row of this.repos.listRecentFailed(20)) {
-      if (!this.rows.has(row.id)) this.rows.set(row.id, row)
+      if (!this.rows.has(row.id)) {
+        this.rows.set(row.id, row)
+        // 渲染层 tasks:list 可能在 restore 之前完成；补发 created 事件，
+        // 避免 PAUSED/近期 FAILED 行在面板中永久不可见。
+        this.emit({ kind: 'created', id: row.id, status: row.status, destPath: row.dest_path ?? undefined })
+      }
     }
     this.pump()
   }
@@ -114,6 +129,14 @@ export class TaskManager {
   enqueue(items: EnqueueItem[]): TaskRow[] {
     const created: TaskRow[] = []
     for (const item of items) {
+      // 同一目标路径已有活动任务时跳过，避免两个流写同一个 .part
+      // （库内批量重下/双击/并发 IPC 都可能产生相同 destPath）。
+      const destBusy = [...this.rows.values()].some(
+        (r) =>
+          r.dest_path === item.destPath &&
+          (r.status === 'WAITING' || r.status === 'DOWNLOADING' || r.status === 'PAUSED')
+      )
+      if (destBusy) continue
       const now = this.now()
       const row: TaskRow = {
         id: `t${now}_${Math.random().toString(36).slice(2, 8)}`,
@@ -179,8 +202,13 @@ export class TaskManager {
   cancel(id: string): void {
     const row = this.rows.get(id)
     if (!row) return
+    // 已结束任务不允许再被取消改标（文件/历史可能已落盘）
+    if (row.status !== 'WAITING' && row.status !== 'DOWNLOADING' && row.status !== 'PAUSED') {
+      return
+    }
+    const wasDownloading = row.status === 'DOWNLOADING'
     this.waiting = this.waiting.filter((x) => x !== id)
-    if (row.status === 'DOWNLOADING') {
+    if (wasDownloading) {
       const entry = this.controllers.get(id)
       if (entry) {
         entry.reason = 'cancel'
@@ -191,6 +219,15 @@ export class TaskManager {
     row.speed = 0
     this.repos.updateTask(id, { status: 'CANCELED', speed: 0 })
     this.emit({ kind: 'status', id, status: 'CANCELED' })
+    // WAITING/PAUSED 没有活的传输，当前就清理半成品；DOWNLOADING 的
+    // .part 由 begin() 的 cancel 分支在流关闭后清理。
+    if (!wasDownloading && row.dest_path) {
+      try {
+        rmSync(`${row.dest_path}.part`, { force: true })
+      } catch {
+        /* 清理失败不影响状态 */
+      }
+    }
     this.pump()
   }
 
@@ -271,22 +308,26 @@ export class TaskManager {
       this.onDownloadComplete(filename, row.dest_path!)
     } catch (e) {
       if (e instanceof TaskAbort) {
-        if (e.reason === 'pause') {
+        // pause 之后又 cancel 时，捕获的 e.reason 仍可能是 pause；以
+        // 控制器最新 reason / row.status 为准，避免把 CANCELED 覆盖回 PAUSED。
+        const reason = this.controllers.get(id)?.reason ?? e.reason
+        // row.status 会被 cancel() 从外部改写，TS 看不到；从 rows 再取一次
+        const currentStatus = this.rows.get(id)?.status ?? row.status
+        if (reason === 'cancel' || currentStatus === 'CANCELED') {
+          if (row.dest_path) {
+            // cancel（含 remove）：本次下载已放弃，清掉半成品 .part。
+            try {
+              rmSync(`${row.dest_path}.part`, { force: true })
+            } catch {
+              /* 清理失败不影响状态流转 */
+            }
+          }
+        } else {
           row.status = 'PAUSED'
           row.speed = 0
           this.repos.updateTask(id, { status: 'PAUSED', speed: 0 })
           this.emit({ kind: 'status', id, status: 'PAUSED' })
-        } else if (row.dest_path) {
-          // cancel（含 remove）：本次下载已放弃，清掉半成品 .part，
-          // 不然磁盘上会积累永不复用的残留。pause 保留供续传、
-          // FAILED 保留供重试续传，不在清理之列。
-          try {
-            rmSync(`${row.dest_path}.part`, { force: true })
-          } catch {
-            /* 清理失败不影响状态流转 */
-          }
         }
-        // cancel 的状态更新已在 cancel()/remove() 中完成
       } else {
         row.status = 'FAILED'
         row.speed = 0
@@ -315,34 +356,75 @@ export class TaskManager {
     let attempts = 0
     for (;;) {
       let offset = existsSync(partPath) ? statSync(partPath).size : 0
+      // 完整 .part（上次 rename 失败/退出）直接收尾；超过总大小的残留
+      // 一律丢弃，避免续传请求永久撞 416。
+      if (row.total > 0) {
+        if (offset === row.total) {
+          try {
+            renameSync(partPath, dest)
+            return statSync(dest).size
+          } catch {
+            /* 落到正常传输；范围/大小校验会重建 */
+          }
+        } else if (offset > row.total) {
+          try {
+            rmSync(partPath, { force: true })
+          } catch {
+            /* 清理失败仍会走 416 分支 */
+          }
+          offset = 0
+        }
+      }
       try {
         let knownTotal = 0
-        const result = await this.transferOnce(row, partPath, offset, controller, (absolute, total) => {
+        let result = await this.transferOnce(row, partPath, offset, controller, (absolute, total) => {
           if (total != null) knownTotal = total
           this.report(row, absolute, knownTotal)
         })
+        if (result.status === 416) throw new RangeRestart()
         if (result.status !== 200 && result.status !== 206) {
           throw new Error(`HTTP ${result.status}`)
         }
+        if (result.status === 206 && offset > 0) {
+          // 服务器必须从请求的 offset 开始返回；缺失或错位都不能拼接。
+          if (result.rangeStart == null || result.rangeStart !== offset) {
+            throw new RangeRestart()
+          }
+        }
         if (result.status === 200 && offset > 0) {
-          // 服务器忽略 Range：截断 .part 从头下载
+          // 服务器忽略 Range：重开写入（'w'）截断旧前缀，从头下载。
           knownTotal = 0
-          const retry = await this.transferOnce(row, partPath, 0, controller, (absolute, total) => {
+          result = await this.transferOnce(row, partPath, 0, controller, (absolute, total) => {
             if (total != null) knownTotal = total
             this.report(row, absolute, knownTotal)
           })
-          if (retry.status !== 200 && retry.status !== 206) {
-            throw new Error(`HTTP ${retry.status}`)
+          if (result.status === 416) throw new RangeRestart()
+          if (result.status !== 200 && result.status !== 206) {
+            throw new Error(`HTTP ${result.status}`)
+          }
+          if (result.status === 206 && result.rangeStart != null && result.rangeStart !== 0) {
+            throw new RangeRestart()
           }
           offset = 0
-          void retry
+        }
+        // 连接提前关闭时服务器可能只发了部分字节；不能用部分文件冒充成功。
+        const expected = result.total ?? (knownTotal > 0 ? knownTotal : null)
+        const finalSize = statSync(partPath).size
+        if (finalSize === 0) throw new Error('empty download')
+        if (expected != null && finalSize !== expected) {
+          throw new Error(`incomplete download: ${finalSize}/${expected}`)
         }
         renameSync(partPath, dest)
-        // 以磁盘上的最终文件大小为权威值：断点续传时 createWriteStream 以 'a'
-        // 追加写入，文件已包含 offset，再叠加 offset 会重复计数。
         return statSync(dest).size
       } catch (e) {
         if (e instanceof TaskAbort) throw e
+        if (e instanceof RangeRestart) {
+          try {
+            rmSync(partPath, { force: true })
+          } catch {
+            /* ignore */
+          }
+        }
         attempts += 1
         if (attempts >= MAX_ATTEMPTS) throw e
         if (row.status === 'CANCELED') throw new TaskAbort('cancel')
@@ -358,16 +440,21 @@ export class TaskManager {
     offset: number,
     controller: AbortController,
     onProgress: (absolute: number, total: number | null) => void
-  ): Promise<{ status: number; total: number | null }> {
+  ): Promise<{ status: number; total: number | null; rangeStart?: number | null }> {
     return new Promise((resolve, reject) => {
       const signal = controller.signal
+      const abortReason = () => this.controllers.get(row.id)?.reason ?? 'pause'
+      // 退避期间已 pause/cancel 时 signal 可能早已 abort；这里必须先检查，
+      // 否则新加的 abort 监听不会再触发，请求会继续跑。
+      if (signal.aborted) {
+        reject(new TaskAbort(abortReason()))
+        return
+      }
       const stream = createWriteStream(partPath, { flags: offset > 0 ? 'a' : 'w' })
       let writeError: Error | null = null
       let finished = false
       let downloaded = 0
       stream.on('error', (e) => (writeError = e))
-
-      const abortReason = () => this.controllers.get(row.id)?.reason ?? 'pause'
       const finish = (fn: () => void) => {
         if (finished) return
         finished = true
@@ -410,7 +497,7 @@ export class TaskManager {
           }
           finish(() => {
             signal.removeEventListener('abort', onAbort)
-            resolve({ status: result.status, total: result.total })
+            resolve({ status: result.status, total: result.total, rangeStart: result.rangeStart })
           })
         })
         .catch((e) => {

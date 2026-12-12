@@ -117,9 +117,15 @@ export function LibraryFullscreen({
     if (!open) return
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== 'Escape') return
-      // 全屏库之上若有 Dialog（如媒体查看器），Esc 交给 Dialog 处理；
-      // 否则一次按键会同时关闭查看器与整个媒体库。
-      if (document.querySelector('[role="dialog"], [role="alertdialog"]')) return
+      // 全屏库之上若有仍在打开的 Dialog（如媒体查看器），Esc 交给
+      // Dialog 处理；exit 动画中的 data-closing 残留节点不拦截。
+      if (
+        document.querySelector(
+          '[role="dialog"]:not([data-closing="true"]), [role="alertdialog"]:not([data-closing="true"])'
+        )
+      ) {
+        return
+      }
       if (helpOpen) setHelpOpen(false)
       else if (filtersOpen) setFiltersOpen(false)
       else if (selected.size > 0) setSelected(new Set())

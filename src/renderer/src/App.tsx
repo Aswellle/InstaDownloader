@@ -303,9 +303,16 @@ export default function App() {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return
-      // 任何模态打开时都让位给模态自身的键盘处理；若这里继续执行
+      // 任何仍打开的模态都让位给模态自身的键盘处理；若这里继续执行
       // Escape 逐级返回，会因监听器注册顺序先于 Dialog 而同时清空视图。
-      if (document.querySelector('[role="dialog"], [role="alertdialog"]')) return
+      // data-closing 标记表示 exit 动画中的残留节点，不应再拦截后续按键。
+      if (
+        document.querySelector(
+          '[role="dialog"]:not([data-closing="true"]), [role="alertdialog"]:not([data-closing="true"])'
+        )
+      ) {
+        return
+      }
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'a' && items.length > 0) {
         e.preventDefault()
         selectAll()

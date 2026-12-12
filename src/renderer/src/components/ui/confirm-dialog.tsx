@@ -91,6 +91,7 @@ export function ConfirmDialog({
             transition={{ duration: 0.14, ease: 'easeOut' }}
             role="alertdialog"
             aria-modal="true"
+            data-closing={!open || undefined}
             className="w-full max-w-sm rounded-2xl border border-app bg-surface p-5 shadow-2xl"
           >
             <div className="flex items-start gap-3">

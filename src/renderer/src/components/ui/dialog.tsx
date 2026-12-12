@@ -35,10 +35,9 @@ export function Dialog({
     const prevFocus = document.activeElement as HTMLElement | null
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
-        // 拦截同级的全局快捷键处理器（App 的逐级返回监听同一事件）：
-        // 对话框自己消费 Esc，一次按键只关一层。stopImmediatePropagation
-        // 而非依赖 App 侧的 DOM 检测 —— exit 动画未完成时 role="dialog"
-        // 仍是文档残留，按 DOM 存在判断会误吞后续 Esc。
+        // 对话框自己消费 Esc，一次按键只关一层；stopImmediatePropagation
+        // 阻止 App 的全局逐级返回在同一次事件里继续执行。exit 动画中的
+        // 残留节点由 data-closing 标记，App 侧不会再把后续 Esc 吞掉。
         e.stopImmediatePropagation()
         onClose()
       }
@@ -86,6 +85,7 @@ export function Dialog({
             ref={dialogRef}
             role="dialog"
             aria-modal="true"
+            data-closing={!open || undefined}
             aria-labelledby={title ? 'dialog-title' : undefined}
             className={cn(
               'flex max-h-[85vh] w-full flex-col overflow-hidden rounded-2xl border border-app bg-surface shadow-2xl',

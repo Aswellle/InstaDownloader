@@ -39,8 +39,10 @@
     "tar": "^8.1.7"
   },
   "dependencies": {
+    "builder-util-runtime": "^9.7.1",
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
+    "electron-updater": "^6.8.11",
     "framer-motion": "^14.1.0",
     "lucide-react": "^1.55.0",
     "react": "^19.3.0",
@@ -51,10 +53,10 @@
   },
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/Aswellle/InstaDown.git"
+    "url": "git+https://github.com/Aswellle/InstaDownloader.git"
   },
-  "homepage": "https://github.com/Aswellle/InstaDown#readme",
+  "homepage": "https://github.com/Aswellle/InstaDownloader#readme",
   "bugs": {
-    "url": "https://github.com/Aswellle/InstaDown/issues"
+    "url": "https://github.com/Aswellle/InstaDownloader/issues"
   }
 }

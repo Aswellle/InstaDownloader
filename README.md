@@ -8,7 +8,7 @@
 **把 Instagram 媒体完整地归档在你自己的硬盘上。**
 
 [![Release](https://img.shields.io/badge/Release-v0.6.0-rose?logo=github)](../../releases)
-[![Downloads](https://img.shields.io/github/downloads/Aswellle/InstaDown/total?label=Downloads&color=0d9488&logo=github)](../../releases)
+[![Downloads](https://img.shields.io/github/downloads/Aswellle/InstaDownloader/total?label=Downloads&color=0d9488&logo=github)](../../releases)
 [![Tests](https://img.shields.io/badge/Tests-173%20passing-16a34a?logo=vitest)](#开发)
 [![Platform](https://img.shields.io/badge/Platform-Windows%20%7C%20macOS%20%7C%20Linux-blue?logo=electron)](#下载)
 [![License](https://img.shields.io/badge/License-MIT-8b5cf6)](LICENSE)
@@ -259,8 +259,8 @@ Instagram 官方登录窗口完成登录（凭据直接提交给 Instagram，本
 不接受增加批量采集、绕过限流、绕过登录墙能力的改动。
 
 ```bash
-git clone https://github.com/Aswellle/InstaDown.git
-cd InstaDown && npm install && npm run dev
+git clone https://github.com/Aswellle/InstaDownloaderloader.git
+cd InstaDownloader && npm install && npm run dev
 ```
 
 提交前请确保 `npm test`、`npm run test:py`、`npm run typecheck` 全部通过。

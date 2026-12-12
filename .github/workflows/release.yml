@@ -82,6 +82,7 @@ jobs:
           path: |
             release/*/*.exe
             release/*/*.dmg
+            release/*/*.zip
             release/*/*.AppImage
             release/*/latest*.yml
             release/*/*.blockmap
@@ -116,6 +117,7 @@ jobs:
           files: |
             release/**/*.exe
             release/**/*.dmg
+            release/**/*.zip
             release/**/*.AppImage
             release/**/latest*.yml
             release/**/*.blockmap
@@ -142,7 +144,7 @@ jobs:
             echo "${names:-<空>}"
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
-          for want in '\.exe$' '\.dmg$' '\.AppImage$'; do
+          for want in '\.exe$' '\.dmg$' '\.zip$' '\.AppImage$'; do
             if ! printf '%s\n' "$names" | grep -Eq "$want"; then
               echo "::error::Release 缺少匹配 $want 的安装包（资产清单见 job summary）"
               exit 1

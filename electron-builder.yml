@@ -32,7 +32,10 @@ nsis:
 mac:
   icon: build/icon.png
   target:
+    # ZIP 是 electron-updater 在 macOS 上的更新包；DMG 仍作为手动安装入口。
     - target: dmg
+      arch: [arm64, x64]
+    - target: zip
       arch: [arm64, x64]
   category: public.app-category.utilities
 linux:
@@ -41,6 +44,12 @@ linux:
   category: Utility
 publish:
   provider: github
+  # 显式固定 owner/repo：app-update.yml 与 latest*.yml 的下载地址必须指向
+  # 实际发布仓库，不能依赖 remote origin 的推断（fork/镜像构建会写错地址）。
+  # 不要设置 host：github.com 下 electron-updater 使用 releases 页面/直链，
+  # 不走会限流的 api.github.com；自定义 host 才会切到 API。
+  owner: Aswellle
+  repo: InstaDownloader
   # 默认 draft：需要人工到 GitHub 手动发布，CI 产物不会自动对外可见
   # （表现为"工作流成功但 Release 页没有安装包"）。改为直接发布正式版。
   releaseType: release

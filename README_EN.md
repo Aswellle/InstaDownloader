@@ -9,7 +9,7 @@
 **Archive Instagram media to your own disk — completely.**
 
 [![Release](https://img.shields.io/badge/Release-v0.6.0-rose?logo=github)](../../releases)
-[![Downloads](https://img.shields.io/github/downloads/Aswellle/InstaDown/total?label=Downloads&color=0d9488&logo=github)](../../releases)
+[![Downloads](https://img.shields.io/github/downloads/Aswellle/InstaDownloader/total?label=Downloads&color=0d9488&logo=github)](../../releases)
 [![Tests](https://img.shields.io/badge/Tests-173%20passing-16a34a?logo=vitest)](#development)
 [![Platform](https://img.shields.io/badge/Platform-Windows%20%7C%20macOS%20%7C%20Linux-blue?logo=electron)](#download)
 [![License](https://img.shields.io/badge/License-MIT-8b5cf6)](LICENSE)
@@ -249,8 +249,8 @@ Issues and PRs welcome! Constraints are in [FAIR_USE.md](FAIR_USE.md#给贡献�
 no changes that add bulk scraping, throttle bypasses, or login-wall bypasses.
 
 ```bash
-git clone https://github.com/Aswellle/InstaDown.git
-cd InstaDown && npm install && npm run dev
+git clone https://github.com/Aswellle/InstaDownloaderloader.git
+cd InstaDownloader && npm install && npm run dev
 ```
 
 Please make sure `npm test`, `npm run test:py`, and `npm run typecheck` pass before submitting.

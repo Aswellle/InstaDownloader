@@ -168,14 +168,15 @@ export function LibraryPanel({
     <AnimatePresence>
       {open && (
         <>
-          {/* 遮罩：点击关闭；与历史面板共用同一层级规范（遮罩 z-40 / 面板 z-50） */}
+          {/* 遮罩仅视觉隔离，不响应点击关闭；与历史面板共用同一层级规范
+              （遮罩 z-40 / 面板 z-50），退出走右上角 × 或 Esc。 */}
           <motion.div
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
             transition={{ duration: 0.2 }}
             className="absolute inset-0 z-40 bg-overlay"
-            onClick={onClose}
+            aria-hidden="true"
           />
           <motion.div
             initial={{ x: '-100%' }}
@@ -210,6 +211,8 @@ export function LibraryPanel({
               </button>
               <button
                 onClick={onClose}
+                aria-label={t('common.close')}
+                title={t('common.close')}
                 className="rounded-lg p-2 text-muted transition-colors hover:bg-surface-hover hover:text-app"
               >
                 <X className="h-5 w-5" />

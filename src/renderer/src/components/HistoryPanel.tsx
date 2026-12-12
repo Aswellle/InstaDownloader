@@ -125,14 +125,15 @@ export function HistoryPanel({ open, onClose, onOpenViewer }: HistoryPanelProps)
       {open && (
         <>
           {/* 用 absolute（相对主内容区）而非 fixed：fixed top-0 会盖住顶部
-              标题栏与 Windows 原生窗口控制按钮，导致按钮样式/位置异常。 */}
+              标题栏与 Windows 原生窗口控制按钮，导致按钮样式/位置异常。
+              遮罩仅负责视觉隔离，不响应点击关闭；退出走右上角 × 或 Esc。 */}
           <motion.div
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
             transition={{ duration: 0.22 }}
             className="absolute inset-0 z-40 bg-overlay"
-            onClick={onClose}
+            aria-hidden="true"
           />
           {/* 抽屉滑入用缓出曲线而非弹簧：弹簧在收尾处的回弹会让列表内容
               跟着抖动，与"平滑抽屉"的预期相悖；0.34s 的标准缓出在
@@ -161,6 +162,8 @@ export function HistoryPanel({ open, onClose, onOpenViewer }: HistoryPanelProps)
                 )}
                 <button
                   onClick={onClose}
+                  aria-label={t('common.close')}
+                  title={t('common.close')}
                   className="rounded-md p-1 text-muted hover:bg-surface-hover/60 hover:text-app"
                 >
                   <X className="h-4 w-4" />

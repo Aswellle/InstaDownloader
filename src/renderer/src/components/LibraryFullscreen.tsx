@@ -497,6 +497,18 @@ function AuthorOption({
 /** 操作说明弹层：把快捷键与鼠标操作从"隐藏知识"变成可见提示 */
 function HelpDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
   const { t } = useI18n()
+  // 独立的 Esc 处理：本弹窗现在带 role="dialog"，全屏库的逐级 Esc 会让位给
+  // 仍打开的 Dialog；不在这里消费会变成"按 Esc 无反应"。
+  useEffect(() => {
+    if (!open) return
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return
+      e.stopImmediatePropagation()
+      onClose()
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [open, onClose])
   if (!open) return null
   const rows: Array<[string, string]> = [
     [t('libFull.helpClick'), t('libFull.helpClickDesc')],
@@ -508,17 +520,21 @@ function HelpDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
     [t('libFull.helpFilterSortLabel'), t('libFull.helpFilterSort')],
   ]
   return (
-    <div
-      className="fixed inset-0 z-[70] flex items-center justify-center bg-overlay p-6"
-      onMouseDown={(e) => {
-        if (e.target === e.currentTarget) onClose()
-      }}
-    >
-      <div className="w-full max-w-md rounded-2xl border border-app bg-surface p-5 shadow-2xl">
+    <div className="fixed inset-0 z-[70] flex items-center justify-center bg-overlay p-6">
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="libfull-help-title"
+        className="w-full max-w-md rounded-2xl border border-app bg-surface p-5 shadow-2xl"
+      >
         <div className="flex items-center justify-between">
-          <h3 className="text-sm font-semibold text-app">{t("libFull.helpTitle")}</h3>
+          <h3 id="libfull-help-title" className="text-sm font-semibold text-app">
+            {t("libFull.helpTitle")}
+          </h3>
           <button
             onClick={onClose}
+            aria-label={t('common.close')}
+            title={t('common.close')}
             className="rounded-md p-1 text-subtle hover:bg-surface-hover hover:text-app"
           >
             <X className="h-4 w-4" />

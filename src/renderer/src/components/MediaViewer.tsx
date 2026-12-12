@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import { motion } from 'framer-motion'
-import { ChevronLeft, ChevronRight, Download, Keyboard } from 'lucide-react'
+import { ChevronLeft, ChevronRight, Download, Keyboard, X } from 'lucide-react'
 import type { MediaItem } from '@shared/types'
 import { Dialog } from '@/components/ui/dialog'
 import { Badge, Button } from '@/components/ui/primitives'
@@ -79,18 +79,24 @@ export function MediaViewer({
           transition={{ duration: 0.15 }}
           className="flex flex-col"
         >
-          {/* 舞台：图片周围的黑底即"遮罩"的一部分 —— 点击图片外的黑底
-              同样关闭（与 Dialog 遮罩行为一致），不必非去右上角找叉。
-              高度钳制保证 pager + 页脚在 85vh 模态内完整可见，不出滚动条。 */}
+          {/* 舞台：黑底只负责承载媒体，不响应点击关闭；与全站弹窗规则一致，
+              退出走右上角 × 或 Esc。高度钳制保证 pager + 页脚在 85vh 模态内
+              完整可见，不出滚动条。 */}
           <div
             data-autofocus
             tabIndex={-1}
             className="relative flex min-h-0 flex-1 items-center justify-center bg-black/80 p-2 focus:outline-none"
             style={{ maxHeight: 'calc(85vh - 96px)' }}
-            onMouseDown={(e) => {
-              if (e.target === e.currentTarget) onClose()
-            }}
           >
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label={t('common.close')}
+              title={t('common.close')}
+              className="absolute right-2 top-2 z-10 flex h-9 w-9 items-center justify-center rounded-full bg-black/45 text-white transition-colors hover:bg-black/65 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/70"
+            >
+              <X className="h-5 w-5" />
+            </button>
             {item.type === 'video' ? (
               <SmartVideo
                 src={item.url}

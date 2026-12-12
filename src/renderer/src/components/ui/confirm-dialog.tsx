@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react'
-import { AlertTriangle } from 'lucide-react'
+import { AlertTriangle, X } from 'lucide-react'
 import { AnimatePresence, motion } from 'framer-motion'
 import { Button } from '@/components/ui/primitives'
 import { useI18n } from '@/i18n'
@@ -19,6 +19,7 @@ export function ConfirmDialog({
   confirmLabel,
   cancelLabel,
   danger = true,
+  confirmVariant,
   onConfirm,
   onCancel
 }: {
@@ -27,8 +28,10 @@ export function ConfirmDialog({
   message: string
   confirmLabel?: string
   cancelLabel?: string
-  /** true = 红色确认按钮（删除/清空类）；false = 常规主色 */
+  /** true = 红色确认按钮（删除/清空类）；false = 中性确认按钮 */
   danger?: boolean
+  /** 非破坏性但需要强调的确认动作（如安装更新）使用主色按钮 */
+  confirmVariant?: 'primary' | 'secondary'
   onConfirm: () => void
   onCancel: () => void
 }) {
@@ -92,8 +95,17 @@ export function ConfirmDialog({
             role="alertdialog"
             aria-modal="true"
             data-closing={!open || undefined}
-            className="w-full max-w-sm rounded-2xl border border-app bg-surface p-5 shadow-2xl"
+            className="relative w-full max-w-sm rounded-2xl border border-app bg-surface p-5 shadow-2xl"
           >
+            <button
+              type="button"
+              onClick={onCancel}
+              aria-label={t('common.close')}
+              title={t('common.close')}
+              className="absolute right-3 top-3 rounded-md p-1 text-subtle transition-colors hover:bg-surface-hover hover:text-app focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-400"
+            >
+              <X className="h-4 w-4" />
+            </button>
             <div className="flex items-start gap-3">
               <div
                 className={
@@ -106,7 +118,7 @@ export function ConfirmDialog({
                   className={danger ? 'h-4 w-4 text-rose-500' : 'h-4 w-4 text-sky-500'}
                 />
               </div>
-              <div className="min-w-0">
+              <div className="min-w-0 pr-6">
                 <h3 className="text-sm font-semibold text-app">{title}</h3>
                 <p className="mt-1.5 text-xs leading-relaxed text-muted">{message}</p>
               </div>
@@ -118,7 +130,7 @@ export function ConfirmDialog({
               <Button
                 ref={confirmRef}
                 autoFocus
-                variant={danger ? 'primary' : 'secondary'}
+                variant={danger ? 'primary' : (confirmVariant ?? 'secondary')}
                 size="sm"
                 className={danger ? 'bg-rose-600 hover:bg-rose-700 active:bg-rose-800' : undefined}
                 onClick={onConfirm}

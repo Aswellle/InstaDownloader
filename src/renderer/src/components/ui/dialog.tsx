@@ -2,12 +2,14 @@ import { useEffect, useRef, type ReactNode } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
 import { X } from 'lucide-react'
 import { cn } from '@/lib/utils'
+import { useI18n } from '@/i18n'
 
 export function Dialog({
   open,
   onClose,
   title,
   children,
+  footer,
   wide = false,
   bodyScroll = true
 }: {
@@ -15,11 +17,14 @@ export function Dialog({
   onClose: () => void
   title?: string
   children: ReactNode
+  /** 固定在滚动区之外的页脚，适合放「完成/我知道了」等显式退出动作 */
+  footer?: ReactNode
   wide?: boolean
   /** 内容区是否可滚动；媒体查看器等"自身已适配高度"的模态应关掉，
    *  否则右侧会出现一条几乎不动、令人困惑的滚动条 */
   bodyScroll?: boolean
 }) {
+  const { t } = useI18n()
   const dialogRef = useRef<HTMLDivElement>(null)
   // 模态遮罩盖暗网页内容，但 Windows 原生窗口控制按钮区不受遮罩影响 ——
   // 不同步时按钮区像一块孤岛。开合时通知主进程联动调暗/还原按钮区底色。
@@ -71,15 +76,15 @@ export function Dialog({
   return (
     <AnimatePresence>
       {open && (
+        // 遮罩只负责视觉隔离：产品规则要求所有带遮罩的弹窗/浮窗都不能
+        // 因为误点外部而关闭，只能通过显式动作（右上角 ×、取消/完成按钮
+        // 或 Esc）退出。
         <motion.div
           className="fixed inset-0 z-50 flex items-center justify-center bg-overlay p-6"
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
           transition={{ duration: 0.15 }}
-          onMouseDown={(e) => {
-            if (e.target === e.currentTarget) onClose()
-          }}
         >
           <motion.div
             ref={dialogRef}
@@ -98,12 +103,19 @@ export function Dialog({
                 <button
                   className="rounded-md p-1 text-subtle hover:bg-surface-hover hover:text-app"
                   onClick={onClose}
+                  aria-label={t('common.close')}
+                  title={t('common.close')}
                 >
                   <X className="h-4 w-4" />
                 </button>
               </div>
             )}
             <div className={cn('min-h-0 flex-1', bodyScroll ? 'overflow-y-auto' : 'overflow-hidden')}>{children}</div>
+            {footer && (
+              <div className="flex shrink-0 justify-end border-t border-app px-5 py-3">
+                {footer}
+              </div>
+            )}
           </motion.div>
         </motion.div>
       )}

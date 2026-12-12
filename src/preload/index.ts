@@ -1,4 +1,5 @@
 import { contextBridge, ipcRenderer } from 'electron'
+import { createUpdateApi } from './update-api'
 
 /**
  * preload 桥（docs/dev/02 §4）：最小暴露面，全部经 ipcRenderer.invoke。
@@ -76,6 +77,9 @@ const api = {
   },
   /** 应用版本号（设置 → 关于） */
   getAppVersion: () => ipcRenderer.invoke('app:version'),
+
+  // 应用内更新：只有状态查询与显式动作，不暴露通用 invoke/autoUpdater
+  update: createUpdateApi(ipcRenderer),
   /** 渲染层语言切换时同步到主进程（系统通知/对话框文案跟随） */
   setLocale: (locale: 'zh-CN' | 'en') => ipcRenderer.invoke('window:setLocale', locale),
 

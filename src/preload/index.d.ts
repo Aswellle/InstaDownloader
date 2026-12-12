@@ -23,6 +23,7 @@ import type {
   HistoricalSourceView,
   StartHistoricalDiscoveryInput
 } from '@shared/historical'
+import type { UpdateState } from '@shared/update'
 
 /** window.instadown 类型声明（与 src/preload/index.ts 保持一致） */
 
@@ -136,6 +137,16 @@ declare global {
       onNativeTheme(cb: (dark: boolean) => void): () => void
       /** 应用版本号（设置 → 关于） */
       getAppVersion(): Promise<string>
+      /** 应用内更新：状态与显式动作（下载/安装均由用户点击触发） */
+      update: {
+        getState(): Promise<UpdateState>
+        check(): Promise<UpdateState>
+        download(): Promise<UpdateState>
+        install(): Promise<UpdateState>
+        /** 首屏就绪，启动本次启动唯一的自动检查 */
+        ready(): Promise<UpdateState>
+        onState(cb: (state: UpdateState) => void): () => void
+      }
       /** 渲染层语言切换时同步到主进程（系统通知/对话框文案跟随） */
       setLocale(locale: 'zh-CN' | 'en'): Promise<void>
       readClipboard(): Promise<string>

@@ -29,6 +29,8 @@ import {
 } from './services/file-access'
 import type { HistoricalDiscoveryService } from './services/historical-discovery/service'
 import type { HistoricalSecrets } from './services/historical-secrets'
+import type { UpdateService } from './services/update-service'
+import { registerUpdateIpc } from './services/update-ipc'
 import { HistoricalSourceError } from './services/historical-discovery/errors'
 import {
   sanitizeAssetIds,
@@ -57,6 +59,7 @@ export interface IpcDeps {
   tasks: TaskManager
   historical: HistoricalDiscoveryService
   historicalSecrets: HistoricalSecrets
+  updater: UpdateService
 }
 
 const WORKER_ERROR_TO_APP: Record<string, AppError['code']> = {
@@ -107,7 +110,7 @@ function rowToSnapshot(t: TaskRow) {
 }
 
 export function registerIpc(deps: IpcDeps): void {
-  const { win, worker, repos, settings, tasks, historical, historicalSecrets } = deps
+  const { win, worker, repos, settings, tasks, historical, historicalSecrets, updater } = deps
 
   /** 历史发现 IPC 的统一错误出口：只返回稳定错误码，不泄露 stack/URL */
   const wrapHistorical = async <T>(fn: () => T | Promise<T>): Promise<HistoricalResult<T>> => {
@@ -572,6 +575,11 @@ export function registerIpc(deps: IpcDeps): void {
     }
     return app.getVersion()
   })
+
+  // ------------------------------------------------- 应用内更新
+  // 渲染层只能看到状态机与三个显式动作；下载/安装均由用户点击触发。
+  // 自动检查在渲染层首屏就绪后由 update:rendererReady 启动（每次启动一次）。
+  registerUpdateIpc(handle, updater)
 
   // ------------------------------------------------- Instagram 登录窗口
   // 清除分区后重新登录（用于会话失效/残留时从干净状态开始）

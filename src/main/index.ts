@@ -19,7 +19,9 @@ import {
   setLocalFilePolicy
 } from './services/image-cache'
 import { resolveAllowedDownloadPath } from './services/file-access'
+import { createElectronUpdateService } from './services/electron-updater-adapter'
 import { themeColorsFor } from '@shared/theme'
+import { UPDATE_CHANNELS } from '@shared/update'
 import { uiLocale } from './services/ui-locale'
 
 /**
@@ -117,7 +119,24 @@ async function bootstrap(): Promise<void> {
   // 重启恢复的历史任务保持“无 Instagram Referer + 同 host 重定向白名单”
   tasks.setHistoricalTaskLookup((taskId) => historicalRepos.getAssetByTaskId(taskId) != null)
 
-  registerIpc({ win: () => win, worker, repos, settings, tasks, historical, historicalSecrets })
+  // 应用内更新：状态机在主进程，渲染层只收状态与触发显式动作。
+  // 自动检查由渲染层首屏就绪后通过 update:rendererReady 启动。
+  const updater = createElectronUpdateService({
+    onState: (state) => {
+      if (win && !win.isDestroyed()) win.webContents.send(UPDATE_CHANNELS.state, state)
+    }
+  })
+
+  registerIpc({
+    win: () => win,
+    worker,
+    repos,
+    settings,
+    tasks,
+    historical,
+    historicalSecrets,
+    updater
+  })
 
   worker.on('ready', () => win?.webContents.send('worker:status', 'ready'))
   worker.on('down', () => win?.webContents.send('worker:status', 'down'))

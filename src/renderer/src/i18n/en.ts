@@ -14,6 +14,7 @@ export const en = {
     image: 'Image',
     video: 'Video',
     unknownAuthor: 'Unknown author',
+    close: 'Close',
     errorDetail: '{prefix}: {detail}'
   },
 
@@ -29,8 +30,6 @@ export const en = {
     login: 'Log in',
     loginTooltip: 'Log in to Instagram (for Stories / profile archives)',
     accountTooltip: 'Signed in as @{name} (click for account details)',
-    starTooltip: 'Star this project on GitHub ⭐',
-    star: 'Star',
     languageZh: '简体中文',
     languageEn: 'English'
   },
@@ -636,6 +635,47 @@ export const en = {
       keyCleared: 'Search key cleared'
     }
   },
+
+  // ── In-app updates ──
+  update: {
+    check: 'Check for updates',
+    settingsChecking: 'Checking for updates…',
+    settingsLatest: 'You are up to date',
+    settingsAvailable: 'Version {version} is available',
+    settingsCheckFailed: 'Update check failed; try again later',
+    settingsHint: 'Check GitHub Releases for a newer version',
+    availableTitle: 'Version {version} is available',
+    currentVersion: 'Current v{version}',
+    downloadingTitle: 'Downloading v{version}',
+    downloadedTitle: 'v{version} is ready',
+    installHint: 'Installing will close and restart the app; active downloads will pause.',
+    installing: 'Restarting to install the update…',
+    updateNow: 'Update now',
+    later: 'Later',
+    hide: 'Run in background',
+    installNow: 'Restart & install',
+    manualDownload: 'Download from GitHub',
+    viewNotes: 'View details',
+    notesTitle: "What's new in v{version}",
+    gotIt: 'Got it',
+    close: 'Dismiss update notice',
+    installConfirmTitle: 'Restart and install the update?',
+    installConfirmDesc: 'The app will close, install v{version}, and restart automatically. Active downloads will pause.',
+    actionFailed: 'Update action failed: {detail}',
+    error: 'Update failed',
+    errorHint: 'Try again later, or download it manually from GitHub.',
+    checkFailed: 'Update check failed',
+    checkTimeout: 'Update check timed out',
+    downloadFailed: 'Update download failed',
+    installFailed: 'Update install failed',
+    invalidVersion: 'Update metadata contains an invalid version',
+    unsupportedDevelopment: 'In-app updates are unavailable in development mode',
+    unsupportedUnpacked: 'In-app updates are unavailable for unpacked builds; use the installer',
+    unsupportedPortable: 'In-app updates are unavailable for the portable build; download the new version manually',
+    unsupportedNotAppImage: 'In-app updates require the AppImage build on Linux',
+    unsupportedPlatform: 'In-app updates are unavailable on this platform',
+    unsupportedDisabled: 'In-app updates are disabled'
+  }
 
 } as const
 

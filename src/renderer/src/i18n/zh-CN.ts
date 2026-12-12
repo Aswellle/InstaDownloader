@@ -16,6 +16,7 @@ export const zhCN = {
     image: '图片',
     video: '视频',
     unknownAuthor: '未知作者',
+    close: '关闭',
     errorDetail: '{prefix}：{detail}'
   },
 
@@ -32,8 +33,6 @@ export const zhCN = {
     login: '登录',
     loginTooltip: '登录 Instagram 账号（用于 Stories / 主页归档）',
     accountTooltip: '已登录 Instagram：@{name}（点击查看账号详情）',
-    starTooltip: '在 GitHub 上 Star 这个项目 ⭐',
-    star: 'Star',
     // 语言名以其自身文字显示，两本字典里的值保持一致
     languageZh: '简体中文',
     languageEn: 'English'
@@ -652,6 +651,47 @@ export const zhCN = {
       keyCleared: '搜索密钥已清除'
     }
   },
+
+  // ── 应用内更新 ──
+  update: {
+    check: '检查更新',
+    settingsChecking: '正在检查更新…',
+    settingsLatest: '已是最新版本',
+    settingsAvailable: '发现新版本 v{version}',
+    settingsCheckFailed: '检查更新失败，可稍后重试',
+    settingsHint: '从 GitHub Releases 检查新版本',
+    availableTitle: '发现新版本 v{version}',
+    currentVersion: '当前 v{version}',
+    downloadingTitle: '正在下载 v{version}',
+    downloadedTitle: 'v{version} 已下载',
+    installHint: '安装会关闭并重启应用，进行中的下载会暂停。',
+    installing: '正在重启并安装更新…',
+    updateNow: '立即更新',
+    later: '稍后',
+    hide: '后台进行',
+    installNow: '重启并安装',
+    manualDownload: '前往 GitHub 下载',
+    viewNotes: '查看更多',
+    notesTitle: '更新内容 v{version}',
+    gotIt: '我知道了',
+    close: '关闭更新提示',
+    installConfirmTitle: '重启并安装更新？',
+    installConfirmDesc: '应用将关闭并安装 v{version}，完成后自动重新启动。进行中的下载会暂停。',
+    actionFailed: '更新操作失败：{detail}',
+    error: '更新失败',
+    errorHint: '请稍后重试，或前往 GitHub 手动下载。',
+    checkFailed: '检查更新失败',
+    checkTimeout: '检查更新超时',
+    downloadFailed: '下载更新失败',
+    installFailed: '安装更新失败',
+    invalidVersion: '更新版本信息无效',
+    unsupportedDevelopment: '开发模式不支持应用内更新',
+    unsupportedUnpacked: '免安装目录运行不支持应用内更新，请使用安装包',
+    unsupportedPortable: '便携版不支持应用内更新，请手动下载新版本',
+    unsupportedNotAppImage: '当前 Linux 运行方式不支持应用内更新，请使用 AppImage',
+    unsupportedPlatform: '当前平台不支持应用内更新',
+    unsupportedDisabled: '应用内更新已被禁用'
+  }
 
 } as const
 

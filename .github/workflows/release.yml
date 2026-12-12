@@ -6,11 +6,12 @@ on:
       - 'v*'
   workflow_dispatch:
 
+# 构建任务只需要读仓库；写权限只留给汇总发布的任务。
 permissions:
-  contents: write
+  contents: read
 
 jobs:
-  release:
+  build:
     strategy:
       # 一个平台失败不取消其它平台 —— 否则 Windows 成功、macOS 失败时
       # 连 Windows 的产物都会被 fail-fast 一并取消（实际踩过）。
@@ -49,7 +50,7 @@ jobs:
       - name: Prepare bundled Python runtime
         run: node scripts/prepare-python-runtime.mjs
 
-      # 打包但不上传：发布交给下面的 action。
+      # 打包但不上传：发布交给独立的 release 任务。
       # electron-builder 自带的 GitHub publisher 在 CI 上不产出任何资产
       # （工作流显示成功、Release 页却什么都没有），已弃用。
       - name: Build & package
@@ -87,21 +88,37 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
-      # 三个平台任务都会执行发布步骤，而 Release 只有一个。发布说明必须
-      # 只由一个任务生成：三个任务同时开启 generate_release_notes 会把
-      # 自动变更日志重复追加（实际出现过三行一模一样的 "Full Changelog"）。
-      # 因此拆成两个步骤：Linux 负责建 Release 并生成初始说明，
-      # 另外两个平台只上传自己的产物。正式说明由维护者在 Release 页撰写。
-      - name: Publish to GitHub Release (notes)
-        if: startsWith(github.ref, 'refs/tags/v') && matrix.os == 'ubuntu-latest'
+  release:
+    # 只有打标签时发布；手动触发只做构建校验。
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: ubuntu-latest
+    # 唯一需要写权限的任务；构建任务无法修改 Release。
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      # 下载三个平台的安装器；每个 artifact 保持独立子目录，避免同名
+      # latest*.yml 在合并时互相覆盖。
+      - name: Download installers
+        uses: actions/download-artifact@v4
+        with:
+          pattern: installers-*
+          path: release
+          merge-multiple: false
+
+      # 只在一个任务里创建 Release 并生成说明。此前三个矩阵任务同时
+      # 开启 generate_release_notes 会把自动变更日志重复追加（实际出现
+      # 过三行一模一样的 "Full Changelog"）。
+      - name: Publish to GitHub Release
         uses: softprops/action-gh-release@v2
         with:
           files: |
-            release/*/*.exe
-            release/*/*.dmg
-            release/*/*.AppImage
-            release/*/latest*.yml
-            release/*/*.blockmap
+            release/**/*.exe
+            release/**/*.dmg
+            release/**/*.AppImage
+            release/**/latest*.yml
+            release/**/*.blockmap
           # 各平台产物不同（mac 没有 .exe），不能因单个模式未命中就失败；
           # 真正的把关交给下面的校验步骤。
           fail_on_unmatched_files: false
@@ -110,26 +127,9 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Publish to GitHub Release (artifacts only)
-        if: startsWith(github.ref, 'refs/tags/v') && matrix.os != 'ubuntu-latest'
-        uses: softprops/action-gh-release@v2
-        with:
-          files: |
-            release/*/*.exe
-            release/*/*.dmg
-            release/*/*.AppImage
-            release/*/latest*.yml
-            release/*/*.blockmap
-          fail_on_unmatched_files: false
-          generate_release_notes: false
-          draft: false
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-
-      # 上传后校验：Release 必须真有本平台的安装包，否则这步报红。
-      # 目的是杜绝"工作流全绿、Release 却空着"这种最难排查的失败。
+      # 上传后校验：Release 必须同时包含三个平台的安装包，否则这步报红。
+      # 目的是杜绝“工作流全绿、Release 却空着”这种最难排查的失败。
       - name: Verify release assets
-        if: startsWith(github.ref, 'refs/tags/v')
         shell: bash
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -137,17 +137,14 @@ jobs:
           set -euo pipefail
           names=$(gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --json assets -q '.assets[].name' || true)
           {
-            echo "## ${{ matrix.os }} → Release 资产"
+            echo "## Release 资产"
             echo '```'
             echo "${names:-<空>}"
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
-          case "${{ matrix.os }}" in
-            windows-latest) want='\.exe$' ;;
-            macos-latest) want='\.dmg$' ;;
-            ubuntu-latest) want='\.AppImage$' ;;
-          esac
-          if ! printf '%s\n' "$names" | grep -Eq "$want"; then
-            echo "::error::Release 缺少 ${{ matrix.os }} 的安装包（资产清单见 job summary）"
-            exit 1
-          fi
+          for want in '\.exe$' '\.dmg$' '\.AppImage$'; do
+            if ! printf '%s\n' "$names" | grep -Eq "$want"; then
+              echo "::error::Release 缺少匹配 $want 的安装包（资产清单见 job summary）"
+              exit 1
+            fi
+          done

@@ -18,7 +18,7 @@ import {
   serveImageCache,
   setLocalFilePolicy
 } from './services/image-cache'
-import { isAllowedDownloadPath } from './services/file-access'
+import { resolveAllowedDownloadPath } from './services/file-access'
 import { themeColorsFor } from '@shared/theme'
 import { uiLocale } from './services/ui-locale'
 
@@ -72,7 +72,7 @@ async function bootstrap(): Promise<void> {
   const settings = new SettingsService(repos)
   // file:open / file:reveal / instadown-file 共用同一套真实路径白名单
   setLocalFilePolicy((p) =>
-    isAllowedDownloadPath(p, settings.get().downloadDir, (historyPath) =>
+    resolveAllowedDownloadPath(p, settings.get().downloadDir, (historyPath) =>
       repos.hasHistoryPath(historyPath)
     )
   )

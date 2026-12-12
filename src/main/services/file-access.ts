@@ -54,22 +54,50 @@ export function isPathInside(root: string, target: string): boolean {
 }
 
 /**
- * 允许访问的下载路径：真实位于当前下载目录内，或精确命中历史记录。
- * 历史路径由应用自身写入数据库，渲染层无法新增，因此作为可信来源。
+ * 返回允许访问的真实路径（realpath），不允许时返回 null。
+ *
+ * 调用方必须拿这个返回值去 open/read，而不是继续用渲染层传入的原始
+ * 路径：校验和实际使用之间若路径被替换（符号链接/父目录替换），
+ * 原始路径可能已经指向校验之外的目标。
  */
+export function resolveAllowedDownloadPath(
+  path: string,
+  downloadDir: string | null | undefined,
+  isHistoryPath: (path: string) => boolean
+): string | null {
+  if (typeof path !== 'string' || path.length === 0 || path.length > 4096) return null
+  let real: string
+  try {
+    if (!existsSync(path)) return null
+    real = realpathSync.native(resolve(path))
+  } catch {
+    return null
+  }
+  // 历史记录由主进程写入；原路径与真实路径都检查，兼容符号链接记录。
+  if (isHistoryPath(path) || isHistoryPath(real)) return real
+  if (downloadDir && isPathInside(downloadDir, real)) return real
+  return null
+}
+
+/** 允许访问的下载路径：真实位于当前下载目录内，或精确命中历史记录。 */
 export function isAllowedDownloadPath(
   path: string,
   downloadDir: string | null | undefined,
   isHistoryPath: (path: string) => boolean
 ): boolean {
-  if (typeof path !== 'string' || path.length === 0 || path.length > 4096) return false
-  try {
-    if (!existsSync(path)) return false
-  } catch {
-    return false
-  }
-  if (isHistoryPath(path)) return true
-  return !!downloadDir && isPathInside(downloadDir, path)
+  return resolveAllowedDownloadPath(path, downloadDir, isHistoryPath) !== null
+}
+
+/** 返回允许 shell.openPath 的真实路径：已知路径 + 普通文件 + 媒体扩展名 */
+export function resolveOpenableMediaPath(
+  path: string,
+  downloadDir: string | null | undefined,
+  isHistoryPath: (path: string) => boolean
+): string | null {
+  const resolved = resolveAllowedDownloadPath(path, downloadDir, isHistoryPath)
+  if (!resolved) return null
+  if (!isRegularFile(resolved) || !hasAllowedMediaExtension(resolved)) return null
+  return resolved
 }
 
 /** 允许 shell.openPath 的路径：已知下载路径 + 普通文件 + 媒体扩展名 */
@@ -78,9 +106,5 @@ export function isOpenableMediaPath(
   downloadDir: string | null | undefined,
   isHistoryPath: (path: string) => boolean
 ): boolean {
-  return (
-    isAllowedDownloadPath(path, downloadDir, isHistoryPath) &&
-    isRegularFile(path) &&
-    hasAllowedMediaExtension(path)
-  )
+  return resolveOpenableMediaPath(path, downloadDir, isHistoryPath) !== null
 }

@@ -1,4 +1,11 @@
-import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
+import {
+  mkdtempSync,
+  mkdirSync,
+  realpathSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync
+} from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, describe, expect, it } from 'vitest'
@@ -6,7 +13,9 @@ import {
   hasAllowedMediaExtension,
   isAllowedDownloadPath,
   isOpenableMediaPath,
-  isPathInside
+  isPathInside,
+  resolveAllowedDownloadPath,
+  resolveOpenableMediaPath
 } from '../../src/main/services/file-access'
 
 /**
@@ -20,11 +29,23 @@ describe('file access policy', () => {
   const outside = join(outsideDir, 'photo.jpg')
   const exeInside = join(root, 'sub', 'tool.exe')
   const missing = join(root, 'sub', 'missing.png')
+  const siblingDir = `${root}-sibling`
+  const siblingPhoto = join(siblingDir, 'photo.jpg')
 
   mkdirSync(join(root, 'sub'), { recursive: true })
+  mkdirSync(siblingDir, { recursive: true })
   writeFileSync(inside, 'x')
   writeFileSync(outside, 'x')
   writeFileSync(exeInside, 'x')
+  writeFileSync(siblingPhoto, 'x')
+
+  const linkOutside = join(root, 'link-outside.jpg')
+  let symlinksAvailable = true
+  try {
+    symlinkSync(outside, linkOutside, 'file')
+  } catch {
+    symlinksAvailable = false
+  }
 
   it('canonical containment rejects .. traversal and siblings', () => {
     expect(isPathInside(root, inside)).toBe(true)
@@ -51,7 +72,31 @@ describe('file access policy', () => {
     expect(hasAllowedMediaExtension('x.exe')).toBe(false)
   })
 
+  it('resolves to the real path so callers never act on the raw input', () => {
+    const expected = realpathSync.native(inside)
+    expect(resolveAllowedDownloadPath(inside, root, () => false)).toBe(expected)
+    expect(resolveOpenableMediaPath(inside, root, () => false)).toBe(expected)
+    expect(resolveAllowedDownloadPath(outside, root, () => false)).toBeNull()
+    expect(resolveAllowedDownloadPath(outside, root, (p) => p === outside)).toBe(
+      realpathSync.native(outside)
+    )
+  })
+
+  it('rejects a real sibling directory with the same prefix', () => {
+    expect(isPathInside(root, siblingPhoto)).toBe(false)
+    expect(isAllowedDownloadPath(siblingPhoto, root, () => false)).toBe(false)
+    expect(resolveAllowedDownloadPath(siblingPhoto, root, () => false)).toBeNull()
+  })
+
+  it.skipIf(!symlinksAvailable)('rejects a symlink whose target escapes the download root', () => {
+    expect(isPathInside(root, linkOutside)).toBe(false)
+    expect(isAllowedDownloadPath(linkOutside, root, () => false)).toBe(false)
+    expect(resolveAllowedDownloadPath(linkOutside, root, () => false)).toBeNull()
+    expect(isOpenableMediaPath(linkOutside, root, () => false)).toBe(false)
+  })
+
   afterAll(() => {
+    rmSync(siblingDir, { recursive: true, force: true })
     rmSync(root, { recursive: true, force: true })
     rmSync(outsideDir, { recursive: true, force: true })
   })

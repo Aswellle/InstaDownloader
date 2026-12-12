@@ -90,11 +90,14 @@ function mimeFromExt(ext: string): string {
   }
 }
 
-let localFileAllowed: (path: string) => boolean = () => false
+let localFileResolve: (path: string) => string | null = () => null
 
-/** 主进程装配时注入下载目录/历史白名单；未注入时拒绝所有本地文件读取 */
-export function setLocalFilePolicy(fn: (path: string) => boolean): void {
-  localFileAllowed = fn
+/**
+ * 主进程装配时注入下载目录/历史白名单；未注入时拒绝所有本地文件读取。
+ * 回调返回 realpath，协议层用返回值读盘，避免校验后被替换路径。
+ */
+export function setLocalFilePolicy(fn: (path: string) => string | null): void {
+  localFileResolve = fn
 }
 
 /** app ready 后绑定协议处理器 */
@@ -133,15 +136,20 @@ export function serveImageCache(): void {
       const u = new URL(request.url)
       // host=local，路径为绝对路径（Windows 带盘符）
       const raw = decodeURIComponent(u.pathname.replace(/^\/+/, ''))
-      const path = u.hostname === 'local' ? raw : ''
-      if (!path || !THUMBABLE_EXT.test(path)) {
+      const rawPath = u.hostname === 'local' ? raw : ''
+      if (!rawPath || !THUMBABLE_EXT.test(rawPath)) {
         return new Response('bad path', { status: 400 })
       }
-      if (!existsSync(path)) return new Response('not found', { status: 404 })
-      // 路径必须真实位于下载目录内或命中历史记录，防止渲染层借协议读任意媒体文件
-      if (!localFileAllowed(path)) return new Response('forbidden', { status: 403 })
+      // 白名单返回 realpath；不存在与不允许统一 404，避免把路径是否存在
+      // 变成渲染层可探测的信号。后续读盘只使用这个真实路径。
+      const path = localFileResolve(rawPath)
+      // 扩展名也要按真实路径再检查：foo.jpg 符号链接指向 .exe/.txt 时，
+      // 不能用原始 URL 的扩展名决定后续读取与 content-type。
+      if (!path || !THUMBABLE_EXT.test(path)) {
+        return new Response('not found', { status: 404 })
+      }
       const fileStat = statSync(path)
-      if (!fileStat.isFile()) return new Response('not a file', { status: 400 })
+      if (!fileStat.isFile()) return new Response('not found', { status: 404 })
 
       // 缩略图变体（?thumb=1）：网格里的展示不需要整张原图 —— 一张
       // 2400×3008 的原图有 1–2 MB，一屏十几张会把加载拖到数秒甚至

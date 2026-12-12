@@ -23,7 +23,10 @@ import { mediaRowsFromItems } from './services/media-rows'
 import { ProfileArchive } from './services/profile-archive'
 import { sanitizeDownloadItems } from './services/download-input'
 import { sanitizeSettingsPatch } from './services/settings-validate'
-import { isAllowedDownloadPath, isOpenableMediaPath } from './services/file-access'
+import {
+  resolveAllowedDownloadPath,
+  resolveOpenableMediaPath
+} from './services/file-access'
 import type { HistoricalDiscoveryService } from './services/historical-discovery/service'
 import type { HistoricalSecrets } from './services/historical-secrets'
 import { HistoricalSourceError } from './services/historical-discovery/errors'
@@ -151,15 +154,16 @@ export function registerIpc(deps: IpcDeps): void {
 
   /** file:open / file:reveal 的路径白名单：位于下载目录内，或已记录在
    *  下载历史中。渲染层是安全边界——被攻破时不能借这两个通道用系统
-   *  默认程序打开任意文件（.exe/.bat 会被直接执行）。 */
-  const isKnownDownloadPath = (p: string): boolean =>
-    isAllowedDownloadPath(p, settings.get().downloadDir, (historyPath) =>
+   *  默认程序打开任意文件（.exe/.bat 会被直接执行）。返回 realpath，
+   *  后续操作使用该路径而不是渲染层传入的原始字符串。 */
+  const resolveKnownDownloadPath = (p: string): string | null =>
+    resolveAllowedDownloadPath(p, settings.get().downloadDir, (historyPath) =>
       repos.hasHistoryPath(historyPath)
     )
 
   /** file:open 额外要求普通媒体文件：禁止借默认程序打开 .exe/.bat 等 */
-  const isOpenablePath = (p: string): boolean =>
-    isOpenableMediaPath(p, settings.get().downloadDir, (historyPath) =>
+  const resolveOpenablePath = (p: string): string | null =>
+    resolveOpenableMediaPath(p, settings.get().downloadDir, (historyPath) =>
       repos.hasHistoryPath(historyPath)
     )
 
@@ -354,8 +358,9 @@ export function registerIpc(deps: IpcDeps): void {
   })
 
   handle('file:open', async (path: string) => {
-    if (isOpenablePath(path)) {
-      const result = await shell.openPath(path)
+    const safePath = resolveOpenablePath(path)
+    if (safePath) {
+      const result = await shell.openPath(safePath)
       if (result) throw new Error(result)
     }
   })
@@ -396,7 +401,8 @@ export function registerIpc(deps: IpcDeps): void {
   handle('settings:session:has', () => settings.hasSession())
   handle('clipboard:readText', () => clipboard.readText())
   handle('file:reveal', (path: string) => {
-    if (isKnownDownloadPath(path)) shell.showItemInFolder(path)
+    const safePath = resolveKnownDownloadPath(path)
+    if (safePath) shell.showItemInFolder(safePath)
   })
   handle('shell:openExternal', async (url: string) => {
     // 只放行 http(s)：openExternal 会把任意协议交给系统默认处理器，

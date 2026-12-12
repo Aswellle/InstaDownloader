@@ -1,7 +1,13 @@
 import { createWriteStream, existsSync, renameSync, rmSync, statSync } from 'node:fs'
 import { dirname } from 'node:path'
 import { ensureDir } from './files'
-import { backoffDelay, type Transport } from './downloader'
+import {
+  backoffDelay,
+  isUnsafeContentType,
+  looksLikeHtmlDocument,
+  maxBytesForType,
+  type Transport
+} from './downloader'
 import type { Repos, TaskRow } from '../db/repos'
 import type { TaskEvent } from '@shared/types'
 
@@ -349,6 +355,7 @@ export class TaskManager {
   private async runTransfer(row: TaskRow): Promise<number> {
     const dest = row.dest_path!
     const partPath = `${dest}.part`
+    const maxBytes = maxBytesForType(row.type)
     ensureDir(dirname(dest))
     const controller = new AbortController()
     this.controllers.set(row.id, { c: controller, reason: 'pause' })
@@ -407,10 +414,28 @@ export class TaskManager {
           }
           offset = 0
         }
+        if (isUnsafeContentType(result.contentType)) {
+          // 200 + HTML/JSON 常用于链接过期、登录墙或限流页面；丢弃半成品，
+          // 避免把错误页面保存成 .jpg/.mp4。
+          try {
+            rmSync(partPath, { force: true })
+          } catch {
+            /* ignore */
+          }
+          throw new Error(`unsafe content type: ${result.contentType}`)
+        }
         // 连接提前关闭时服务器可能只发了部分字节；不能用部分文件冒充成功。
         const expected = result.total ?? (knownTotal > 0 ? knownTotal : null)
         const finalSize = statSync(partPath).size
         if (finalSize === 0) throw new Error('empty download')
+        if (finalSize > maxBytes) {
+          try {
+            rmSync(partPath, { force: true })
+          } catch {
+            /* ignore */
+          }
+          throw new Error(`download exceeds size limit: ${finalSize}`)
+        }
         if (expected != null && finalSize !== expected) {
           throw new Error(`incomplete download: ${finalSize}/${expected}`)
         }
@@ -440,7 +465,12 @@ export class TaskManager {
     offset: number,
     controller: AbortController,
     onProgress: (absolute: number, total: number | null) => void
-  ): Promise<{ status: number; total: number | null; rangeStart?: number | null }> {
+  ): Promise<{
+    status: number
+    total: number | null
+    rangeStart?: number | null
+    contentType?: string | null
+  }> {
     return new Promise((resolve, reject) => {
       const signal = controller.signal
       const abortReason = () => this.controllers.get(row.id)?.reason ?? 'pause'
@@ -464,15 +494,30 @@ export class TaskManager {
       const onAbort = () => finish(() => reject(new TaskAbort(abortReason())))
       signal.addEventListener('abort', onAbort, { once: true })
 
+      let firstChunk = true
+      let responseStatus = 0
       this.transport({
         url: row.url,
         offset,
         signal,
         headers: this.headersFor(row),
         allowedRedirectHosts: this.redirectHostsFor(row),
+        maxBytes: maxBytesForType(row.type),
         onData: (chunk) =>
           new Promise<void>((res, rej) => {
             if (writeError) return rej(writeError)
+            if (firstChunk) {
+              firstChunk = false
+              // 仅在成功响应且从 0 开始时嗅探首个数据块；续传片段不是
+              // 文件头，416/4xx 的错误正文也不应改变队列的 Range 处理。
+              if (
+                offset === 0 &&
+                (responseStatus === 200 || responseStatus === 206) &&
+                looksLikeHtmlDocument(chunk)
+              ) {
+                return rej(new Error('html response'))
+              }
+            }
             downloaded += chunk.length
             try {
               onProgress(offset + downloaded, null)
@@ -483,6 +528,7 @@ export class TaskManager {
             else stream.once('drain', () => res())
           }),
         onResponse: (info) => {
+          responseStatus = info.status
           if (info.total != null) onProgress(offset + downloaded, info.total)
         }
       })
@@ -497,7 +543,12 @@ export class TaskManager {
           }
           finish(() => {
             signal.removeEventListener('abort', onAbort)
-            resolve({ status: result.status, total: result.total, rangeStart: result.rangeStart })
+            resolve({
+              status: result.status,
+              total: result.total,
+              rangeStart: result.rangeStart,
+              contentType: result.contentType
+            })
           })
         })
         .catch((e) => {

@@ -7,6 +7,7 @@ import { useLibraryStore, currentItems } from '@/stores/library'
 import { useTaskStore } from '@/stores/tasks'
 import { useSettingsStore } from '@/stores/settings'
 import { useIgAccountStore } from '@/stores/ig-account'
+import { useUpdateStore } from '@/stores/update'
 import { useI18n, i18nT } from '@/i18n'
 import { TopBar } from '@/components/TopBar'
 import { MediaGrid } from '@/components/MediaGrid'
@@ -15,6 +16,7 @@ import { SelectionBar } from '@/components/SelectionBar'
 import { TaskDock } from '@/components/TaskDock'
 import { EmptyState } from '@/components/EmptyState'
 import { SettingsDialog } from '@/components/SettingsDialog'
+import { UpdateBanner } from '@/components/UpdateBanner'
 import { IgAccountDialog } from '@/components/IgAccountDialog'
 import { MediaViewer } from '@/components/MediaViewer'
 import { HistoryPanel } from '@/components/HistoryPanel'
@@ -51,6 +53,8 @@ export default function App() {
   const workerDown = useSettingsStore((s) => s.workerDown)
   const refreshIgAccount = useIgAccountStore((s) => s.refresh)
   const setIgLoggedIn = useIgAccountStore((s) => s.setLoggedIn)
+  const setUpdateState = useUpdateStore((s) => s.setState)
+  const loadUpdateDismissed = useUpdateStore((s) => s.loadDismissed)
 
   // 应用主题（浅色 / 深色 / 跟随系统）
   useApplyTheme()
@@ -174,6 +178,22 @@ export default function App() {
     // t 不进依赖：worker 状态事件不因语言切换重订阅（文案在下次触发时取最新值）
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [loadTasks, loadSettings, applyEvent, setWorkerReady, setWorkerDown])
+
+  // 应用内更新：订阅主进程状态；首屏就绪后请求「本次启动唯一一次」自动检查。
+  // StrictMode 双挂载由主进程的 rendererReady 去重，这里只负责解绑事件。
+  useEffect(() => {
+    loadUpdateDismissed()
+    const offUpdate = window.instadown.update.onState(setUpdateState)
+    void window.instadown.update
+      .getState()
+      .then(setUpdateState)
+      .catch(() => {})
+    void window.instadown.update
+      .ready()
+      .then(setUpdateState)
+      .catch(() => {})
+    return offUpdate
+  }, [loadUpdateDismissed, setUpdateState])
 
   const items = currentItems(view)
 
@@ -549,6 +569,9 @@ export default function App() {
           </Button>
         </div>
       )}
+
+      {/* 应用内更新横幅：发现新版本 / 下载进度 / 下载完成 / 安装失败恢复 */}
+      <UpdateBanner />
 
       <div className="relative flex min-h-0 flex-1">
         <HistoryPanel

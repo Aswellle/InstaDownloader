@@ -4,6 +4,7 @@ import {
   ChevronDown,
   Database,
   Download,
+  ExternalLink,
   FolderOpen,
   HardDrive,
   Info,
@@ -11,6 +12,8 @@ import {
   Monitor,
   Moon,
   Palette,
+  RefreshCw,
+  RotateCcw,
   ShieldCheck,
   Star,
   Sun,
@@ -21,11 +24,13 @@ import {
 import { toast } from 'sonner'
 import { toastError } from '@/lib/toast-error'
 import type { ThemeMode } from '@shared/types'
+import type { UpdateUnsupportedReason } from '@shared/update'
 import { Dialog } from '@/components/ui/dialog'
-import { Button, Input } from '@/components/ui/primitives'
+import { Button, Input, Spinner } from '@/components/ui/primitives'
 import { GithubIcon } from '@/components/ui/github-icon'
 import { useSettingsStore } from '@/stores/settings'
 import { useIgAccountStore } from '@/stores/ig-account'
+import { useUpdateStore } from '@/stores/update'
 import { SmartImage } from '@/components/ui/smart-image'
 import { ConfirmDialog } from '@/components/ui/confirm-dialog'
 import { useI18n } from '@/i18n'
@@ -39,6 +44,15 @@ const THEME_OPTIONS: Array<{ value: ThemeMode; labelKey: MessageKey; icon: typeo
   { value: 'dark', labelKey: 'settings.themeDark', icon: Moon },
   { value: 'system', labelKey: 'settings.themeSystem', icon: Monitor }
 ]
+
+const UNSUPPORTED_REASON_KEYS: Record<UpdateUnsupportedReason, MessageKey> = {
+  development: 'update.unsupportedDevelopment',
+  unpacked: 'update.unsupportedUnpacked',
+  portable: 'update.unsupportedPortable',
+  'not-appimage': 'update.unsupportedNotAppImage',
+  platform: 'update.unsupportedPlatform',
+  disabled: 'update.unsupportedDisabled'
+}
 
 /**
  * 设置面板（docs/09）：按"分组 + 说明"组织，高级项折叠。
@@ -54,6 +68,10 @@ export function SettingsDialog({ open, onClose }: { open: boolean; onClose: () =
   const settings = useSettingsStore((s) => s.settings)
   const save = useSettingsStore((s) => s.save)
   const setIgLoggedIn = useIgAccountStore((s) => s.setLoggedIn)
+  const updateState = useUpdateStore((s) => s.state)
+  const checkUpdate = useUpdateStore((s) => s.check)
+  const downloadUpdate = useUpdateStore((s) => s.download)
+  const installUpdate = useUpdateStore((s) => s.install)
   const [dir, setDir] = useState('')
   const [concurrency, setConcurrency] = useState(3)
   const [autoClipboard, setAutoClipboard] = useState(true)
@@ -67,8 +85,36 @@ export function SettingsDialog({ open, onClose }: { open: boolean; onClose: () =
   const [profile, setProfile] = useState<{ username: string; avatar: string } | null>(null)
   const [cache, setCache] = useState<{ files: number; bytes: number } | null>(null)
   const [historyCount, setHistoryCount] = useState(0)
-  const [confirm, setConfirm] = useState<'cache' | 'history' | 'logout' | null>(null)
+  const [confirm, setConfirm] = useState<'cache' | 'history' | 'logout' | 'update' | null>(null)
   const [version, setVersion] = useState('')
+
+  const updateChecking = updateState?.phase === 'checking'
+  const updateAvailable = updateState?.phase === 'available' && !!updateState.latestVersion
+  const updateReady = updateState?.phase === 'downloaded'
+  const updateUnsupported = !!updateState && !updateState.supported
+  const updateBusy =
+    updateState?.phase === 'downloading' ||
+    updateState?.phase === 'downloaded' ||
+    updateState?.phase === 'installing'
+  const updateStatusText = !updateState
+    ? t('update.settingsHint')
+    : updateUnsupported
+      ? t(UNSUPPORTED_REASON_KEYS[updateState.unsupportedReason ?? 'platform'])
+      : updateState.phase === 'checking'
+        ? t('update.settingsChecking')
+        : updateState.phase === 'up-to-date'
+          ? t('update.settingsLatest')
+          : updateState.phase === 'available'
+            ? t('update.settingsAvailable', { version: updateState.latestVersion ?? '' })
+            : updateState.phase === 'downloading'
+              ? t('update.downloadingTitle', { version: updateState.latestVersion ?? '' })
+              : updateState.phase === 'downloaded'
+                ? t('update.downloadedTitle', { version: updateState.latestVersion ?? '' })
+                : updateState.phase === 'installing'
+                  ? t('update.installing')
+                  : updateState.phase === 'error'
+                    ? t('update.settingsCheckFailed')
+                    : t('update.settingsHint')
 
   useEffect(() => {
     if (!open || !settings) return
@@ -434,6 +480,69 @@ export function SettingsDialog({ open, onClose }: { open: boolean; onClose: () =
               <span className="tabular-nums text-app">{version ? `v${version}` : '—'}</span>
             </div>
 
+            {/* 应用内更新：手动检查 / 发现新版本后直接下载 */}
+            <div className="flex flex-wrap items-center justify-between gap-2 border-t border-app/60 pt-2">
+              <span className="min-w-0 flex-1 text-xs text-subtle">{updateStatusText}</span>
+              <div className="flex shrink-0 items-center gap-1.5">
+                {updateAvailable && (
+                  <Button
+                    variant="primary"
+                    size="sm"
+                    className="h-7 px-2 text-xs"
+                    onClick={() => {
+                      void downloadUpdate()
+                        .then(() => onClose())
+                        .catch((e) =>
+                          toastError(
+                            t('update.actionFailed', { detail: errorMessage(e) })
+                          )
+                        )
+                    }}
+                  >
+                    <Download className="h-3.5 w-3.5" /> {t('update.updateNow')}
+                  </Button>
+                )}
+                {updateReady && (
+                  <Button
+                    variant="primary"
+                    size="sm"
+                    className="h-7 px-2 text-xs"
+                    onClick={() => setConfirm('update')}
+                  >
+                    <RotateCcw className="h-3.5 w-3.5" /> {t('update.installNow')}
+                  </Button>
+                )}
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  className="h-7 px-2 text-xs"
+                  disabled={!updateState?.supported || updateChecking || updateBusy}
+                  onClick={() => {
+                    void checkUpdate().catch((e) =>
+                      toastError(t('update.actionFailed', { detail: errorMessage(e) }))
+                    )
+                  }}
+                >
+                  <RefreshCw className={cn('h-3.5 w-3.5', updateChecking && 'animate-spin')} />
+                  {updateChecking ? t('update.settingsChecking') : t('update.check')}
+                </Button>
+                {updateUnsupported && (
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    className="h-7 px-2 text-xs"
+                    onClick={() =>
+                      void window.instadown
+                        .openExternal(updateState.manualUrl)
+                        .catch(() => {})
+                    }
+                  >
+                    <ExternalLink className="h-3.5 w-3.5" /> {t('update.manualDownload')}
+                  </Button>
+                )}
+              </div>
+            </div>
+
             {/* 开源仓库入口：章鱼猫图标 + 地址 + star 请求 */}
             <button
               onClick={() => void window.instadown.openExternal(GITHUB_REPO_URL)}
@@ -484,6 +593,23 @@ export function SettingsDialog({ open, onClose }: { open: boolean; onClose: () =
         message={t("settings.confirmHistoryBody", { n: historyCount })}
         confirmLabel={t("common.confirm")}
         onConfirm={() => void clearHistory()}
+        onCancel={() => setConfirm(null)}
+      />
+      <ConfirmDialog
+        open={confirm === 'update'}
+        title={t('update.installConfirmTitle')}
+        message={t('update.installConfirmDesc', {
+          version: updateState?.latestVersion ?? ''
+        })}
+        confirmLabel={t('update.installNow')}
+        danger={false}
+        confirmVariant="primary"
+        onConfirm={() => {
+          setConfirm(null)
+          void installUpdate().catch((e) =>
+            toastError(t('update.actionFailed', { detail: errorMessage(e) }))
+          )
+        }}
         onCancel={() => setConfirm(null)}
       />
       <ConfirmDialog

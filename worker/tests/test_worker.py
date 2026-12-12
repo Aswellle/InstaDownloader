@@ -1,12 +1,16 @@
 """Worker 进程协议集成测试（subprocess + 行分隔 JSON-RPC）。"""
 
+import io
 import json
 import os
 import subprocess
 import sys
 import unittest
+from unittest import mock
 
 WORKER = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "main.py")
+sys.path.insert(0, os.path.dirname(WORKER))
+import main as worker_main  # noqa: E402
 
 
 class TestWorkerProtocol(unittest.TestCase):
@@ -57,6 +61,17 @@ class TestWorkerProtocol(unittest.TestCase):
     def test_resolve_post_shortcode_media_id(self):
         resp = self.rpc(3, "shortcode_to_media_id", {"shortcode": "B1LbfVPlwIA"})
         self.assertEqual(resp["result"]["media_id"], "2110901750722920960")
+
+
+class TestWorkerEncoding(unittest.TestCase):
+    def test_send_is_ascii_safe_on_gbk_stdout(self):
+        """Windows 控制台/管道可能是 GBK；非 ASCII 帧不能抛 UnicodeEncodeError。"""
+        buf = io.BytesIO()
+        wrapper = io.TextIOWrapper(buf, encoding="gbk", write_through=True)
+        with mock.patch.object(worker_main.sys, "stdout", wrapper):
+            worker_main._send({"text": "中文😀"})
+        wrapper.flush()
+        self.assertIn(b"\\u4e2d", buf.getvalue())
 
 
 if __name__ == "__main__":

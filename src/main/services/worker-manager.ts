@@ -102,6 +102,20 @@ export class WorkerManager extends EventEmitter {
     }) as ChildProcessWithoutNullStreams
     this.proc = proc
 
+    // spawn 失败/进程错误必须显式处理：EventEmitter 的 'error' 无人监听
+    // 会以未捕获异常直接终止主进程（spawn 失败时可能没有 exit 事件）。
+    proc.on('error', (err: Error) => {
+      this.emit('log', 'error', `worker process error: ${err.message}`)
+      this.rejectAll(new WorkerDownError(`worker process error: ${err.message}`))
+      // spawn/kill 失败可能不会再有 exit 事件；清掉 ready 状态，避免
+      // call() 继续写入一个不可用的子进程。
+      if (this.proc === proc) {
+        this.proc = null
+        this.started = false
+        this.emit('down')
+      }
+    })
+
     // 子进程死亡到 exit 回调之间存在窗口：向断管写入触发 EPIPE，
     // 无监听的 error 事件会以未捕获异常击穿主进程。忽略写入错误，
     // 由 exit 回调走既有的 rejectAll / 重启路径接管。

@@ -28,7 +28,10 @@ _write_lock = threading.Lock()
 
 
 def _send(obj: dict) -> None:
-    line = json.dumps(obj, ensure_ascii=False, separators=(",", ":"))
+    # ensure_ascii=True：stdout 在 Windows 可能被配置为 GBK/CP936，
+    # 直接写非 ASCII 会抛 UnicodeEncodeError 并让 worker 返回 E_INTERNAL。
+    # JSON 转义后由主进程 JSON.parse 正确还原，不改变协议语义。
+    line = json.dumps(obj, ensure_ascii=True, separators=(",", ":"))
     with _write_lock:
         sys.stdout.write(line + "\n")
         sys.stdout.flush()

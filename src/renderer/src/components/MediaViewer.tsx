@@ -52,8 +52,12 @@ export function MediaViewer({
   useEffect(() => {
     if (!item) return
     const onKey = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null
       // 视频播放器聚焦时不劫持方向键（用户可能在拖进度条）
-      if ((e.target as HTMLElement)?.tagName === 'VIDEO') return
+      if (target?.tagName === 'VIDEO') return
+      // Enter 只作为查看器的快捷下载；焦点在按钮/链接/输入框时
+      // 必须让原生激活生效，否则键盘用户无法操作翻页/提示按钮。
+      if (e.key === 'Enter' && target?.closest('button, a, input, textarea, select')) return
       if (e.key === 'ArrowLeft') goPrev()
       else if (e.key === 'ArrowRight') goNext()
       else if (e.key === 'Enter' && !hideDownload) {
@@ -79,7 +83,9 @@ export function MediaViewer({
               同样关闭（与 Dialog 遮罩行为一致），不必非去右上角找叉。
               高度钳制保证 pager + 页脚在 85vh 模态内完整可见，不出滚动条。 */}
           <div
-            className="relative flex min-h-0 flex-1 items-center justify-center bg-black/80 p-2"
+            data-autofocus
+            tabIndex={-1}
+            className="relative flex min-h-0 flex-1 items-center justify-center bg-black/80 p-2 focus:outline-none"
             style={{ maxHeight: 'calc(85vh - 96px)' }}
             onMouseDown={(e) => {
               if (e.target === e.currentTarget) onClose()

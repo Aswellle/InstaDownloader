@@ -219,14 +219,16 @@ export default function App() {
     async (rows: MediaRow[]) => {
       if (rows.length === 0) return
       // media 行的 url 可能已过期：先尝试入队，失败交由任务系统重试/报错
-      const payload = rows.map((r) => ({
+      const payload = rows.map((r, idx) => ({
         id: r.id,
         type: r.type as 'image' | 'video',
         url: r.url,
         thumbUrl: r.thumb_url,
         author: r.author || 'unknown',
         shortcode: r.shortcode || '',
-        indexNo: 1,
+        // 同一 carousel 的多行 shortcode 相同；indexNo 必须来自批内位置，
+        // 否则所有行会规划到同一个 destPath。
+        indexNo: idx + 1,
         takenAt: r.taken_at,
         width: r.width,
         height: r.height,
@@ -301,7 +303,9 @@ export default function App() {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return
-      if (document.querySelector('[role="dialog"], [role="alertdialog"]') && e.key !== 'Escape') return
+      // 任何模态打开时都让位给模态自身的键盘处理；若这里继续执行
+      // Escape 逐级返回，会因监听器注册顺序先于 Dialog 而同时清空视图。
+      if (document.querySelector('[role="dialog"], [role="alertdialog"]')) return
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'a' && items.length > 0) {
         e.preventDefault()
         selectAll()

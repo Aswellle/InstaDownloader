@@ -1,4 +1,4 @@
-import { useEffect } from 'react'
+import { useEffect, useRef } from 'react'
 import { AlertTriangle } from 'lucide-react'
 import { AnimatePresence, motion } from 'framer-motion'
 import { Button } from '@/components/ui/primitives'
@@ -33,6 +33,7 @@ export function ConfirmDialog({
   onCancel: () => void
 }) {
   const { t } = useI18n()
+  const confirmRef = useRef<HTMLButtonElement>(null)
   // 模态遮罩联动 Windows 窗口控制按钮区底色（同 Dialog）
   useEffect(() => {
     if (!open) return
@@ -51,6 +52,16 @@ export function ConfirmDialog({
         e.stopImmediatePropagation()
         onCancel()
       } else if (e.key === 'Enter') {
+        const active = document.activeElement
+        // 焦点在 Cancel/其它可交互控件上时，让原生 Enter 激活它；
+        // 只有焦点不在这些控件上（或就在确认按钮上）才走全局确认。
+        if (
+          active instanceof HTMLElement &&
+          active !== confirmRef.current &&
+          active.matches('button, a, input, textarea, select')
+        ) {
+          return
+        }
         e.preventDefault()
         e.stopImmediatePropagation()
         onConfirm()
@@ -104,6 +115,7 @@ export function ConfirmDialog({
                 {cancelLabel ?? t('common.cancel')}
               </Button>
               <Button
+                ref={confirmRef}
                 autoFocus
                 variant={danger ? 'primary' : 'secondary'}
                 size="sm"

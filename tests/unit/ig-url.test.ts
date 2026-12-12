@@ -46,6 +46,21 @@ describe('classifyIgUrl', () => {
     expect(classifyIgUrl('natgeo')).toEqual({ kind: 'profile', username: 'natgeo' })
   })
 
+  it('无协议 www/普通域名的路径不会被错位', () => {
+    expect(classifyIgUrl('www.instagram.com/p/ABCDE/')).toEqual({
+      kind: 'post',
+      shortcode: 'ABCDE'
+    })
+    expect(classifyIgUrl('instagram.com/reel/ABCDE')).toEqual({
+      kind: 'reel',
+      shortcode: 'ABCDE'
+    })
+    expect(classifyIgUrl('www.instagram.com/instagram/')).toEqual({
+      kind: 'profile',
+      username: 'instagram'
+    })
+  })
+
   it('非 Instagram 输入拒绝', () => {
     expect(classifyIgUrl('https://youtube.com/watch?v=1').kind).toBe('unknown')
     expect(classifyIgUrl('hello world!').kind).toBe('unknown')

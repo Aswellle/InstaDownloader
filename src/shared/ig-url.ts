@@ -56,7 +56,9 @@ export function classifyIgUrl(raw: string): IgUrlInfo {
   if (!s.startsWith('http')) {
     const host = s.split(/[/?#]/)[0] ?? ''
     if (!isIgHost(host)) return { kind: 'unknown' }
-    path = stripUrl(s).slice(host.length)
+    // 不能用 stripUrl 后再按 host.length 切：stripUrl 会去掉 www.，
+    // 长度错位导致 "www.instagram.com/p/..." 被误分类。
+    path = s.slice(host.length)
   } else {
     try {
       const u = new URL(s)

@@ -59,6 +59,9 @@ CREATE INDEX IF NOT EXISTS idx_media_author ON media(author, taken_at DESC);
 -- 媒体库按 (作者, 远端地址) 去重的相关子查询依赖此索引
 CREATE INDEX IF NOT EXISTS idx_media_url_author ON media(url, author);
 CREATE INDEX IF NOT EXISTS idx_history_media ON history(media_id, created_at DESC);
+-- instadown-file 每次读本地媒体都要按 path 查历史白名单；无索引时
+-- 历史表增长后每个缩略图/视频请求都会退化为全表扫描
+CREATE INDEX IF NOT EXISTS idx_history_path ON history(path);
 `
 
 export function openDatabase(dbPath: string): DB {

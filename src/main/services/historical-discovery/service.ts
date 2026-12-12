@@ -649,7 +649,9 @@ export class HistoricalDiscoveryService {
       return
     }
     if (ev.status === 'CANCELED') {
-      repos.updateAsset(asset.id, { asset_status: 'public_copy_available', task_id: null })
+      // 保留 task_id：用户可能在同一任务上 retry，SUCCESS 时仍需通过
+      // getAssetByTaskId 找到资产并回填 SHA-256/manifest。
+      repos.updateAsset(asset.id, { asset_status: 'public_copy_available' })
       return
     }
     if (ev.status === 'WAITING' || ev.status === 'DOWNLOADING' || ev.status === 'PAUSED') {

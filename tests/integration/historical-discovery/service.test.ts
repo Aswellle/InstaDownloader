@@ -165,6 +165,25 @@ describe('HistoricalDiscoveryService', () => {
     expect(enqueued.rejected[0]).toMatchObject({ reason: 'HI_RIGHTS_NOT_CLEARED' })
   })
 
+  it('取消后保留 task_id，retry 成功仍可回填', async () => {
+    const preview = service.prepareTextImport({
+      username: 'dlwlrma',
+      text: [
+        'url,media_url,rights',
+        'https://www.instagram.com/p/CAN1/,https://cdn.example/c.jpg,explicit_license'
+      ].join('\n')
+    })
+    const imported = service.commitImport(preview.token)
+    const candidateId = service.listCandidates({ runId: imported.run.id }).items[0].id
+    const inspected = (await service.inspectCandidate(candidateId))!
+    const asset = inspected.assets[0]
+    histRepos.linkDownload(asset.id, 'task-cancel-retry')
+    await service.handleTaskEvent({ kind: 'status', id: 'task-cancel-retry', status: 'CANCELED' })
+    const row = histRepos.getAsset(asset.id)!
+    expect(row.task_id).toBe('task-cancel-retry')
+    expect(row.asset_status).toBe('public_copy_available')
+  })
+
   it('未配置搜索 Key 时运行明确失败，不影响其他来源状态', async () => {
     const run = service.startDiscovery({
       username: 'dlwlrma',

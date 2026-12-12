@@ -79,6 +79,24 @@ export function argsForBundled(): string[] {
   return ['-E', '-s']
 }
 
+/**
+ * 合并内置运行时候选的默认根目录。把默认值收成一个纯函数，测试可以
+ * 钉住“未显式传参时 resourcesPath/APP_ROOT 仍会进入候选”，而不依赖
+ * 当前进程的 Electron/环境状态。
+ */
+export function resolveBundledOptions(
+  opts?: { resourcesPath?: string; appRoot?: string },
+  defaults: { resourcesPath?: string; appRoot?: string } = {
+    resourcesPath: process.resourcesPath,
+    appRoot: process.env.APP_ROOT
+  }
+): { resourcesPath?: string; appRoot?: string } {
+  return {
+    resourcesPath: opts?.resourcesPath ?? defaults.resourcesPath,
+    appRoot: opts?.appRoot ?? defaults.appRoot
+  }
+}
+
 /** 解析探测结果（纯函数，供测试）。 */
 export function parseProbeResult(code: number | null, stdout: string): { ok: boolean; version: string | null } {
   const m = stdout.trim().match(/^(\d+)\.(\d+)/m)
@@ -134,10 +152,7 @@ export async function findPython(opts?: {
 }): Promise<PythonCommand> {
   // 默认把 Electron 的 resourcesPath 与 APP_ROOT 交给 bundledCandidates；
   // 否则内置运行时永远不在候选里，发行版会退化为依赖系统 Python。
-  const bundledOpts = {
-    resourcesPath: opts?.resourcesPath ?? process.resourcesPath,
-    appRoot: opts?.appRoot ?? process.env.APP_ROOT
-  }
+  const bundledOpts = resolveBundledOptions(opts)
   // 1. 环境变量（探测失败不硬失败：钉住的路径可能只是暂时错了，
   //    继续走内置/系统候选更稳）
   const envPy = process.env.INSTADOWN_PYTHON

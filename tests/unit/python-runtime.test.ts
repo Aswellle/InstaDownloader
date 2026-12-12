@@ -10,7 +10,8 @@ import {
   interpreterRelPath,
   parseProbeResult,
   PYTHON_PROBE_CODE,
-  probePython
+  probePython,
+  resolveBundledOptions
 } from '../../src/main/services/python-runtime'
 
 describe('bundled python runtime contract', () => {
@@ -67,6 +68,26 @@ describe('bundledCandidates', () => {
   it('缺任一根时只返回存在的候选', () => {
     expect(bundledCandidates({ appRoot: 'A', platform: 'win32', arch: 'x64' })).toHaveLength(1)
     expect(bundledCandidates({ platform: 'linux', arch: 'arm64' })).toHaveLength(0)
+  })
+})
+
+describe('resolveBundledOptions', () => {
+  it('未显式传参时保留 Electron resourcesPath 与 APP_ROOT 默认值', () => {
+    expect(
+      resolveBundledOptions(undefined, { resourcesPath: 'R', appRoot: 'A' })
+    ).toEqual({ resourcesPath: 'R', appRoot: 'A' })
+  })
+
+  it('显式传参优先于默认值，缺省字段回退默认', () => {
+    expect(
+      resolveBundledOptions(
+        { resourcesPath: 'R2', appRoot: 'A2' },
+        { resourcesPath: 'R', appRoot: 'A' }
+      )
+    ).toEqual({ resourcesPath: 'R2', appRoot: 'A2' })
+    expect(
+      resolveBundledOptions({ appRoot: 'A2' }, { resourcesPath: 'R', appRoot: 'A' })
+    ).toEqual({ resourcesPath: 'R', appRoot: 'A2' })
   })
 })
 

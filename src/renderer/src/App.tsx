@@ -591,6 +591,22 @@ export default function App() {
 
         <main className="relative min-w-0 flex-1 overflow-y-auto">
           <div className="mx-auto max-w-6xl px-5 py-5">
+            {/* 结果页统一返回入口：固定在内容区左上角，错误/空结果也不会
+                被推到文案下方；按标准按钮尺寸渲染，避免各状态各写一套。 */}
+            {(view.mode === 'post' || view.mode === 'profile' || view.mode === 'error') && (
+              <div className="mb-4 flex items-center">
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  className="-ml-1 h-8 gap-1.5 px-2 text-xs"
+                  onClick={goHome}
+                  title={t('parse.backTooltip')}
+                >
+                  <ArrowLeft className="h-3.5 w-3.5" /> {t('parse.back')}
+                </Button>
+              </div>
+            )}
+
             {view.mode === 'empty' && <EmptyState onExample={handleParse} />}
 
             {view.mode === 'loading' && (
@@ -604,7 +620,7 @@ export default function App() {
             )}
 
             {view.mode === 'error' && (
-              <div className="mx-auto mt-24 flex max-w-md flex-col items-center text-center">
+              <div className="mx-auto mt-12 flex max-w-md flex-col items-center text-center">
                 <AlertTriangle className="h-10 w-10 text-amber-400" />
                 <h2 className="mt-4 text-base font-semibold text-app">{t('parse.failed')}</h2>
                 <p className="mt-2 text-sm text-muted">
@@ -634,16 +650,6 @@ export default function App() {
                   </Button>
                 )}
               </div>
-            )}
-
-            {(view.mode === 'post' || view.mode === 'profile' || view.mode === 'error') && (
-              <button
-                onClick={goHome}
-                className="mb-3 flex items-center gap-1.5 rounded-lg px-2 py-1 text-xs text-muted transition-colors hover:bg-surface-hover hover:text-app"
-                title={t('parse.backTooltip')}
-              >
-                <ArrowLeft className="h-3.5 w-3.5" /> {t('parse.back')}
-              </button>
             )}
 
             {view.mode === 'post' && (

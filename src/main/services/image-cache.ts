@@ -1,14 +1,11 @@
 import { app, nativeImage, net, protocol } from 'electron'
 import { createHash } from 'node:crypto'
 import {
-  closeSync,
   createReadStream,
   existsSync,
   mkdirSync,
-  openSync,
   readdirSync,
   readFileSync,
-  readSync,
   rmSync,
   statSync,
   writeFileSync
@@ -93,6 +90,13 @@ function mimeFromExt(ext: string): string {
   }
 }
 
+let localFileAllowed: (path: string) => boolean = () => false
+
+/** 主进程装配时注入下载目录/历史白名单；未注入时拒绝所有本地文件读取 */
+export function setLocalFilePolicy(fn: (path: string) => boolean): void {
+  localFileAllowed = fn
+}
+
 /** app ready 后绑定协议处理器 */
 export function serveImageCache(): void {
   protocol.handle(SCHEME, async (request) => {
@@ -134,6 +138,10 @@ export function serveImageCache(): void {
         return new Response('bad path', { status: 400 })
       }
       if (!existsSync(path)) return new Response('not found', { status: 404 })
+      // 路径必须真实位于下载目录内或命中历史记录，防止渲染层借协议读任意媒体文件
+      if (!localFileAllowed(path)) return new Response('forbidden', { status: 403 })
+      const fileStat = statSync(path)
+      if (!fileStat.isFile()) return new Response('not a file', { status: 400 })
 
       // 缩略图变体（?thumb=1）：网格里的展示不需要整张原图 —— 一张
       // 2400×3008 的原图有 1–2 MB，一屏十几张会把加载拖到数秒甚至
@@ -152,7 +160,7 @@ export function serveImageCache(): void {
 
       const ext = (path.split('.').pop() ?? 'jpg').toLowerCase()
       const mime = mimeFromExt(ext)
-      const size = statSync(path).size
+      const size = fileStat.size
 
       const range = request.headers.get('range')
       const m = range ? /^bytes=(\d*)-(\d*)$/.exec(range.trim()) : null
@@ -162,16 +170,11 @@ export function serveImageCache(): void {
         if (Number.isNaN(start) || start > end || start >= size) {
           return new Response(null, { status: 416, headers: { 'content-range': `bytes */${size}` } })
         }
-        // 只读请求区间：视频拖动进度条会高频发 Range，整文件读取在大文件上不可接受
+        // 只读请求区间：视频拖动进度条会高频发 Range。用流式读取而不是
+        // Buffer.alloc(len)：恶意/异常的 bytes=0- 不能把整个大文件塞进内存。
         const len = end - start + 1
-        const chunk = Buffer.alloc(len)
-        const fd = openSync(path, 'r')
-        try {
-          readSync(fd, chunk, 0, len, start)
-        } finally {
-          closeSync(fd)
-        }
-        return new Response(new Uint8Array(chunk), {
+        const stream = createReadStream(path, { start, end })
+        return new Response(Readable.toWeb(stream) as unknown as ReadableStream, {
           status: 206,
           headers: {
             'content-type': mime,

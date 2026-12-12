@@ -13,7 +13,12 @@ import { HistoricalSourceRegistry } from './services/historical-discovery/source
 import { MediaVerifier } from './services/historical-discovery/media-verifier'
 import { HistoricalDiscoveryService } from './services/historical-discovery/service'
 import { registerIpc } from './ipc'
-import { registerImageScheme, serveImageCache } from './services/image-cache'
+import {
+  registerImageScheme,
+  serveImageCache,
+  setLocalFilePolicy
+} from './services/image-cache'
+import { isAllowedDownloadPath } from './services/file-access'
 import { themeColorsFor } from '@shared/theme'
 import { uiLocale } from './services/ui-locale'
 
@@ -65,6 +70,12 @@ async function bootstrap(): Promise<void> {
   const historicalRepos = new HistoricalRepos(db)
   const worker = new WorkerManager()
   const settings = new SettingsService(repos)
+  // file:open / file:reveal / instadown-file 共用同一套真实路径白名单
+  setLocalFilePolicy((p) =>
+    isAllowedDownloadPath(p, settings.get().downloadDir, (historyPath) =>
+      repos.hasHistoryPath(historyPath)
+    )
+  )
   // 下载完成通知：由主进程直接创建（渲染层没有、也不需要这个通道；
   // 通知文案的语言取自 ui-locale，跟随渲染层选择）
   const tasks = new TaskManager(repos, netTransport, () => {}, () => Date.now(), (filename, destPath) => {

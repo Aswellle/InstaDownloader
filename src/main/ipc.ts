@@ -23,6 +23,7 @@ import { mediaRowsFromItems } from './services/media-rows'
 import { ProfileArchive } from './services/profile-archive'
 import { sanitizeDownloadItems } from './services/download-input'
 import { sanitizeSettingsPatch } from './services/settings-validate'
+import { isAllowedDownloadPath, isOpenableMediaPath } from './services/file-access'
 import type { HistoricalDiscoveryService } from './services/historical-discovery/service'
 import type { HistoricalSecrets } from './services/historical-secrets'
 import { HistoricalSourceError } from './services/historical-discovery/errors'
@@ -151,12 +152,16 @@ export function registerIpc(deps: IpcDeps): void {
   /** file:open / file:reveal 的路径白名单：位于下载目录内，或已记录在
    *  下载历史中。渲染层是安全边界——被攻破时不能借这两个通道用系统
    *  默认程序打开任意文件（.exe/.bat 会被直接执行）。 */
-  const isKnownDownloadPath = (p: string): boolean => {
-    if (!p || !existsSync(p)) return false
-    const dir = settings.get().downloadDir
-    if (dir && (p === dir || p.startsWith(dir + '\\') || p.startsWith(dir + '/'))) return true
-    return repos.hasHistoryPath(p)
-  }
+  const isKnownDownloadPath = (p: string): boolean =>
+    isAllowedDownloadPath(p, settings.get().downloadDir, (historyPath) =>
+      repos.hasHistoryPath(historyPath)
+    )
+
+  /** file:open 额外要求普通媒体文件：禁止借默认程序打开 .exe/.bat 等 */
+  const isOpenablePath = (p: string): boolean =>
+    isOpenableMediaPath(p, settings.get().downloadDir, (historyPath) =>
+      repos.hasHistoryPath(historyPath)
+    )
 
   // 渲染层语言切换时同步到主进程（原生对话框/系统通知文案跟随）
   handle('window:setLocale', (locale: Locale) => {
@@ -349,7 +354,7 @@ export function registerIpc(deps: IpcDeps): void {
   })
 
   handle('file:open', async (path: string) => {
-    if (isKnownDownloadPath(path)) {
+    if (isOpenablePath(path)) {
       const result = await shell.openPath(path)
       if (result) throw new Error(result)
     }

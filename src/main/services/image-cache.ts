@@ -1,5 +1,7 @@
 import { app, nativeImage, net, protocol } from 'electron'
 import { createHash } from 'node:crypto'
+import { checkRemoteImageUrl } from './remote-url-policy'
+import { fetchImageBytes } from './image-fetch'
 import {
   createReadStream,
   existsSync,
@@ -10,8 +12,9 @@ import {
   statSync,
   writeFileSync
 } from 'node:fs'
-import { join } from 'node:path'
+import { basename, join } from 'node:path'
 import { Readable } from 'node:stream'
+import { evictCacheDir } from './image-cache-eviction'
 
 /**
  * 图片本地缓存（docs/10、docs/11：本地优先）。
@@ -25,6 +28,9 @@ import { Readable } from 'node:stream'
  */
 
 const SCHEME = 'instadown-img'
+/** 缓存容量上限：超过后按 mtime 淘汰旧图，避免无限占用磁盘 */
+const MAX_CACHE_BYTES = 512 * 1024 * 1024
+const MAX_CACHE_FILES = 2000
 
 /** 本地文件缩略图协议：instadown-file://<abs path>
  *  仅允许常见图片/视频扩展名，且要求文件真实存在，防止任意文件读取。 */
@@ -239,18 +245,33 @@ function localThumbnail(path: string): Buffer | null {
   }
 }
 
+class UnsafeImageUrlError extends Error {}
+
 /** 下载并缓存；返回本地协议地址。失败时抛出，调用方回退到原始 URL。
  *  网络失败带退避重试两次：IG CDN 对并发的高分辨率图片请求偶发断连，
  *  而回退路径（渲染层直接 <img> 远端 URL）会被 CDN 防盗链拒绝 ——
  *  单次失败意味着这张缩略图永久破图，重试能救回绝大多数。
  *  高延迟网络下首次尝试常在建立连接阶段就失败，退避后再试成功率显著更高。 */
 export async function cacheImage(url: string): Promise<string> {
+  // 已缓存的图片直接返回：离线时不应因为 DNS 校验失败而放弃本地副本。
+  if (cachedPath(url)) return localUrlFor(url)
+
   let lastErr: unknown
   for (let attempt = 0; attempt < 3; attempt++) {
     try {
       if (attempt > 0) await new Promise((r) => setTimeout(r, 800 * attempt))
+      // 每次重试都重新校验：DNS 失败可能是瞬时的，但重新解析到私网时
+      // 必须立刻拒绝，不能因为首次校验通过就沿用旧结论。
+      const checked = await checkRemoteImageUrl(url)
+      if (!checked.ok) {
+        const err = new UnsafeImageUrlError(`unsafe image url: ${checked.reason}`)
+        if (checked.reason !== 'dns' || attempt === 2) throw err
+        lastErr = err
+        continue
+      }
       return await cacheImageOnce(url)
     } catch (e) {
+      if (e instanceof UnsafeImageUrlError) throw e
       lastErr = e
     }
   }
@@ -258,18 +279,21 @@ export async function cacheImage(url: string): Promise<string> {
 }
 
 async function cacheImageOnce(url: string): Promise<string> {
-  if (!/^https?:/i.test(url)) throw new Error('unsupported url')
   const local = localUrlFor(url)
   if (cachedPath(url)) return local
 
-  const res = await net.fetch(url, {
-    headers: { Referer: 'https://www.instagram.com/' }
-  })
-  if (!res.ok) throw new Error(`HTTP ${res.status}`)
-  const buf = Buffer.from(await res.arrayBuffer())
-  if (buf.length === 0) throw new Error('empty body')
+  // fetchImageBytes 内部强制 HTTPS、redirect: 'error'（不允许 CDN 通过
+  // 3xx 把请求带到未校验的 host）、30s 超时、图片 Content-Type 与 25MB
+  // 流式上限；失败时调用方回退原始 URL。
+  const buf = await fetchImageBytes(url, (u, init) => net.fetch(u, init))
   const dest = join(cacheDir(), `${hashOf(url)}.${extFromUrl(url)}`)
   writeFileSync(dest, buf)
+  // 新文件写入后淘汰旧图；keepName 防止本轮把刚写入的文件删掉。
+  evictCacheDir(cacheDir(), {
+    maxBytes: MAX_CACHE_BYTES,
+    maxFiles: MAX_CACHE_FILES,
+    keepName: basename(dest)
+  })
   return local
 }
 

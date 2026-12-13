@@ -19,6 +19,7 @@ import {
   setLocalFilePolicy
 } from './services/image-cache'
 import { resolveAllowedDownloadPath } from './services/file-access'
+import { installNavigationGuard } from './services/navigation-policy'
 import { createElectronUpdateService } from './services/electron-updater-adapter'
 import { themeColorsFor } from '@shared/theme'
 import { UPDATE_CHANNELS } from '@shared/update'
@@ -228,6 +229,17 @@ function createWindow(settings: SettingsService): void {
     if (/^https?:\/\//i.test(url)) void shell.openExternal(url)
     return { action: 'deny' }
   })
+
+  // 主窗口只允许应用自身页面：远程导航会让远端页面继承 preload 暴露面。
+  // will-redirect 覆盖服务端 3xx，will-navigate 覆盖脚本/链接主动导航。
+  installNavigationGuard(
+    {
+      getURL: () => win?.webContents.getURL() ?? '',
+      onNavigate: (listener) => win?.webContents.on('will-navigate', listener),
+      onRedirect: (listener) => win?.webContents.on('will-redirect', listener)
+    },
+    isDev ? process.env.ELECTRON_RENDERER_URL : null
+  )
 
   if (isDev && process.env.ELECTRON_RENDERER_URL) {
     void win.loadURL(process.env.ELECTRON_RENDERER_URL)

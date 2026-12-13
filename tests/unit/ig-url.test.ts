@@ -44,6 +44,9 @@ describe('classifyIgUrl', () => {
       username: 'instagram'
     })
     expect(classifyIgUrl('natgeo')).toEqual({ kind: 'profile', username: 'natgeo' })
+    // 粘贴时常见的 @ 前缀 / 末尾斜杠也应接受
+    expect(classifyIgUrl('@natgeo')).toEqual({ kind: 'profile', username: 'natgeo' })
+    expect(classifyIgUrl('natgeo/')).toEqual({ kind: 'profile', username: 'natgeo' })
   })
 
   it('无协议 www/普通域名的路径不会被错位', () => {
@@ -71,6 +74,8 @@ describe('classifyIgUrl', () => {
   it('isProbablyIgUrl', () => {
     expect(isProbablyIgUrl('https://www.instagram.com/p/abc12/')).toBe(true)
     expect(isProbablyIgUrl('someuser')).toBe(true)
+    expect(isProbablyIgUrl('@someuser')).toBe(true)
+    expect(isProbablyIgUrl('someuser/')).toBe(true)
     expect(isProbablyIgUrl('https://google.com')).toBe(false)
     expect(isProbablyIgUrl('not a url')).toBe(false)
   })

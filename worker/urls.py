@@ -14,7 +14,9 @@ IG_HOSTS = ("instagram.com", "instagr.am", "ig.me")
 
 
 def classify_url(raw: str) -> dict:
-    s = (raw or "").strip()
+    # 与 src/shared/ig-url.ts 的 normalizeInput 保持一致：粘贴时常带
+    # `@用户名` 或末尾斜杠，先归一化再分类。
+    s = (raw or "").strip().lstrip("@").rstrip("/")
     if not s:
         return {"kind": "unknown"}
 

@@ -26,8 +26,9 @@ const RESERVED = new Set([
   'direct', 'about', 'developer', 'legal', 'privacy', 'terms', 'challenge'
 ])
 
-function stripUrl(raw: string): string {
-  return raw.trim().replace(/^https?:\/\//i, '').replace(/^www\./i, '').replace(/\/+$/, '')
+/** 统一输入：去掉粘贴时常见的 @ 前缀与末尾斜杠（`@user/` → `user`）。 */
+function normalizeInput(raw: string): string {
+  return (raw ?? '').trim().replace(/^@+/, '').replace(/\/+$/, '')
 }
 
 function isIgHost(host: string): boolean {
@@ -35,7 +36,8 @@ function isIgHost(host: string): boolean {
 }
 
 export function isProbablyIgUrl(raw: string): boolean {
-  const s = raw.trim()
+  const s = normalizeInput(raw)
+  if (!s) return false
   if (/^[A-Za-z0-9._]{1,30}$/.test(s)) return true // 裸用户名
   const m = s.replace(/^https?:\/\//i, '')
   const host = m.split(/[/?#]/)[0] ?? ''
@@ -43,7 +45,7 @@ export function isProbablyIgUrl(raw: string): boolean {
 }
 
 export function classifyIgUrl(raw: string): IgUrlInfo {
-  const s = (raw ?? '').trim()
+  const s = normalizeInput(raw)
   if (!s) return { kind: 'unknown' }
 
   // 裸用户名（支持"用户名搜索"入口）
@@ -56,8 +58,8 @@ export function classifyIgUrl(raw: string): IgUrlInfo {
   if (!s.startsWith('http')) {
     const host = s.split(/[/?#]/)[0] ?? ''
     if (!isIgHost(host)) return { kind: 'unknown' }
-    // 不能用 stripUrl 后再按 host.length 切：stripUrl 会去掉 www.，
-    // 长度错位导致 "www.instagram.com/p/..." 被误分类。
+    // 不能先去掉 www. 再按 host.length 切：长度错位会导致
+    // "www.instagram.com/p/..." 被误分类。
     path = s.slice(host.length)
   } else {
     try {

@@ -51,6 +51,12 @@ class TestWorkerProtocol(unittest.TestCase):
         resp = self.rpc(1, "classify_url", {"url": "https://www.instagram.com/p/B1LbfVPlwIA/"})
         self.assertEqual(resp["result"], {"kind": "post", "shortcode": "B1LbfVPlwIA"})
 
+    def test_classify_username_variants(self):
+        # 与 TS 侧 normalizeInput 对齐：@前缀、末尾斜杠都归一到用户名
+        for rid, raw in ((10, "@natgeo"), (11, "natgeo/")):
+            resp = self.rpc(rid, "classify_url", {"url": raw})
+            self.assertEqual(resp["result"], {"kind": "profile", "username": "natgeo"})
+
     def test_unknown_method_is_error(self):
         resp = self.rpc(2, "definitely_not_a_method")
         self.assertFalse(resp["ok"])

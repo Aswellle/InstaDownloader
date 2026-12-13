@@ -41,6 +41,9 @@ export const en = {
     tryLabel: 'Try:',
     exampleProfile: '@instagram profile',
     examplePost: 'Example post',
+    historical: 'Find public historical posts',
+    historicalHint:
+      'When a profile has no posts to browse, look for leads in public archives, search services, or a file you import.',
     steps: {
       paste: 'Paste a link',
       pasteDesc: 'Post / Reels / profile link, or type a username',
@@ -431,10 +434,18 @@ export const en = {
     title: 'Find public posts',
     subtitle:
       'Look for possible related posts on public websites and search services. A lead is not the original photo or video; the source and whether saving is allowed are checked before saving.',
+    steps: {
+      source: 'Choose sources',
+      review: 'Review leads',
+      save: 'Check and save'
+    },
     targetLabel: 'Instagram username to look for',
     targetPlaceholder: 'e.g. dlwlrma',
-    targetHint: 'Defaults to the current profile username; used only for this search.',
+    targetHint: 'Used only for this search; your login is never sent to any source.',
     sourcesTitle: 'Sources',
+    sourcesNoneAvailable:
+      'No online source is available right now. You can import a file or paste post links instead.',
+    sourcesSelectHint: 'Choose at least one available source, or import a file or paste text.',
     sourcesNote:
       'Manual imports and public sources only create leads and source records. Third-party websites need to be reviewed one by one. Your Instagram login is never sent to any source.',
     sourceManual: 'Manual import',
@@ -457,6 +468,8 @@ export const en = {
     directoryPlaceholder: 'https://… (reviewed websites only)',
     directoryNote: 'Reads only the single page you provide; it never reads the whole website.',
     searchKeyTitle: 'Search service key',
+    searchKeyConfigure: 'Set up a Brave search key',
+    searchKeyCollapse: 'Hide',
     searchKeyHint: 'The key is saved only on this computer. Brave search is unavailable until you enter one.',
     searchKeyPlaceholder: 'Paste your Brave search key',
     searchKeySave: 'Save key',
@@ -486,6 +499,7 @@ export const en = {
     },
     pastePlaceholder:
       'One Instagram post link or post ID per line; you can also paste CSV table content',
+    pasteHint: 'One entry per line. You will see a preview before any lead is created.',
     import: {
       title: 'Import preview',
       summary: '{total} rows: {valid} valid, {invalid} invalid, {duplicates} duplicates',
@@ -524,6 +538,8 @@ export const en = {
     candidates: {
       title: 'Found posts',
       empty: 'Nothing found yet. You can import leads or search public sources.',
+      emptyImport: 'Import a lead file',
+      emptyPaste: 'Paste post links',
       loading: 'Loading…',
       identity: 'Who posted it',
       evidenceCount: '{n} source records',
@@ -560,7 +576,13 @@ export const en = {
         'This check only confirms whether the file can be opened publicly; it does not mean saving is allowed.',
       selectAsset: 'Select this file',
       selectHint: 'Choose a lead on the left to see its source records and file status.',
-      notDownloadable: 'This file cannot be added to downloads right now'
+      notDownloadable: 'This file cannot be added to downloads right now',
+      downloading: 'Downloading. This panel updates automatically when it finishes.',
+      savedTitle: '{n} file(s) saved to this computer',
+      savedHint: 'Historical archives are listed in Download history, separate from the library.',
+      openHistory: 'View in Download history',
+      openFile: 'Open file',
+      revealFile: 'Show in folder'
     },
     assetStatus: {
       metadata_only: 'Text information only',
@@ -622,6 +644,8 @@ export const en = {
       candidateNotFound: 'Could not find this lead',
       assetNotFound: 'Could not find this file',
       assetNotDownloadable: 'This file cannot be downloaded right now',
+      openFailed: 'Could not open this file',
+      revealFailed: 'Could not show this file in its folder',
       rightsNotCleared: 'It is not yet clear whether saving is allowed, so this cannot be downloaded yet',
       network: 'Network connection failed',
       exportFailed: 'Export failed',

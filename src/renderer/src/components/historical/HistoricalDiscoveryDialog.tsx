@@ -1,8 +1,9 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { toast } from 'sonner'
 import {
   AlertTriangle,
   BarChart3,
+  Check,
   ChevronDown,
   ClipboardPaste,
   FileJson,
@@ -93,16 +94,21 @@ function Stat({
 export function HistoricalDiscoveryDialog({
   open,
   onClose,
-  defaultUsername
+  defaultUsername,
+  onOpenHistory
 }: {
   open: boolean
   onClose: () => void
   defaultUsername?: string
+  /** 保存成功后跳到下载历史：历史归档与图库分开，但必须能被找到 */
+  onOpenHistory: () => void
 }) {
   const { t } = useI18n()
   const [username, setUsername] = useState(defaultUsername ?? '')
   const [sources, setSources] = useState<HistoricalSourceView[]>([])
-  const [selectedSources, setSelectedSources] = useState<Set<string>>(new Set(['wayback']))
+  // 不在来源列表加载前写死 wayback：它可能被来源策略禁用/未配置，
+  // 会让主按钮一直禁用且没有解释。加载后只选第一个真正可用的来源。
+  const [selectedSources, setSelectedSources] = useState<Set<string>>(new Set())
   const [keyStatus, setKeyStatus] = useState<HistoricalSearchKeyStatus | null>(null)
   const [keyInput, setKeyInput] = useState('')
   const [pasteOpen, setPasteOpen] = useState(false)
@@ -178,11 +184,31 @@ export function HistoricalDiscoveryDialog({
     [describeError, t]
   )
 
+  const refreshDetail = useCallback(
+    async (candidateId: string): Promise<void> => {
+      try {
+        const res = await window.instadown.historical.getCandidate(candidateId)
+        if (isHistoricalError(res)) {
+          setError(describeError(res.error))
+          return
+        }
+        if (res) setDetail(res)
+      } catch {
+        setError(t('historical.errors.sourceFailed'))
+      }
+    },
+    [describeError, t]
+  )
+
+  /** 已入队任务：任务事件可能在详情刷新之前到达，用 ref 记录任务 ID */
+  const trackedTaskIds = useRef<Set<string>>(new Set())
+  const detailIdRef = useRef<string | null>(null)
+
   // 打开时重置本次会话的界面状态（数据库记录仍保留），并刷新来源状态
   useEffect(() => {
     if (!open) return
     setUsername(defaultUsername ?? '')
-    setSelectedSources(new Set(['wayback']))
+    setSelectedSources(new Set())
     setRun(null)
     setCandidates([])
     setSelectedCandidateId(null)
@@ -194,8 +220,26 @@ export function HistoricalDiscoveryDialog({
     setKeyInput('')
     setBusyAction(null)
     setError(null)
+    trackedTaskIds.current.clear()
     void refreshSources()
   }, [open, defaultUsername, refreshSources])
+
+  // 来源列表加载后自动选中第一个真正可用的在线来源；用户手动选择在刷新时保留。
+  useEffect(() => {
+    if (!open || sources.length === 0) return
+    setSelectedSources((prev) => {
+      const valid = [...prev].filter((id) =>
+        sources.some((s) => s.id === id && s.enabled && s.configured)
+      )
+      if (valid.length > 0) {
+        return valid.length === prev.size ? prev : new Set(valid)
+      }
+      const fallback = ['wayback', 'brave-search']
+        .map((id) => sources.find((s) => s.id === id && s.enabled && s.configured))
+        .find((s): s is HistoricalSourceView => !!s)
+      return fallback ? new Set([fallback.id]) : new Set()
+    })
+  }, [open, sources])
 
   // 运行中轮询；结束后加载候选
   useEffect(() => {
@@ -245,6 +289,41 @@ export function HistoricalDiscoveryDialog({
     }
   }, [selectedCandidateId, describeError, t])
 
+  // 跟踪当前详情与已入队任务：任务完成后重新拉取，展示 SHA-256/本地路径。
+  useEffect(() => {
+    detailIdRef.current = detail?.id ?? null
+  }, [detail])
+
+  useEffect(() => {
+    if (!detail) return
+    for (const asset of detail.assets) {
+      if (asset.taskId) trackedTaskIds.current.add(asset.taskId)
+    }
+  }, [detail])
+
+  const runId = run?.id ?? null
+  useEffect(() => {
+    if (!open) return
+    const off = window.instadown.onTaskEvent((ev) => {
+      if (ev.kind !== 'status' || !ev.id || !trackedTaskIds.current.has(ev.id)) return
+      if (ev.status !== 'SUCCESS' && ev.status !== 'FAILED' && ev.status !== 'CANCELED') return
+      const candidateId = detailIdRef.current
+      if (candidateId) void refreshDetail(candidateId)
+      if (runId) void loadCandidates(runId)
+    })
+    return off
+  }, [open, refreshDetail, loadCandidates, runId])
+
+  // 主进程在 SUCCESS 事件之后才异步计算 SHA-256 并写入 downloaded_verified；
+  // 事件到达时详情可能仍是 queued。下载期间低频轮询，直到状态离开 queued。
+  const hasQueuedAssets = detail?.assets.some((a) => a.assetStatus === 'queued') ?? false
+  const detailId = detail?.id ?? null
+  useEffect(() => {
+    if (!open || !detailId || !hasQueuedAssets) return
+    const timer = setInterval(() => void refreshDetail(detailId), 1200)
+    return () => clearInterval(timer)
+  }, [open, detailId, hasQueuedAssets, refreshDetail])
+
   const validSourceIds = useMemo(
     () =>
       [...selectedSources].filter((id) =>
@@ -252,6 +331,20 @@ export function HistoricalDiscoveryDialog({
       ),
     [selectedSources, sources]
   )
+
+  /** 是否有任何可勾选的在线来源；没有时提示改用导入/粘贴 */
+  const hasOnlineSource = useMemo(
+    () =>
+      sources.some(
+        (s) =>
+          (s.id === 'wayback' || s.id === 'brave-search') && s.enabled && s.configured
+      ),
+    [sources]
+  )
+
+  const downloadedCount =
+    detail?.assets.filter((a) => a.assetStatus === 'downloaded_verified').length ?? 0
+  const currentStep = downloadedCount > 0 ? 2 : detail ? 2 : run ? 1 : 0
 
   const summary = useMemo(
     () => ({
@@ -374,14 +467,14 @@ export function HistoricalDiscoveryDialog({
         setError(describeError(res.error))
         return
       }
+      for (const taskId of res.taskIds) trackedTaskIds.current.add(taskId)
       if (res.taskIds.length > 0) {
         toast.success(t('historical.toast.enqueued', { n: res.taskIds.length }))
       }
       if (res.rejected.length > 0) {
         setError(t('historical.errors.assetNotDownloadable'))
       }
-      const refreshed = await window.instadown.historical.getCandidate(detail.id)
-      if (!isHistoricalError(refreshed) && refreshed) setDetail(refreshed)
+      await refreshDetail(detail.id)
       setSelectedAssets(new Set())
       if (run) void loadCandidates(run.id)
     })
@@ -442,12 +535,70 @@ export function HistoricalDiscoveryDialog({
     })
   }
 
+  const openPaste = (): void => {
+    setPasteOpen(true)
+    requestAnimationFrame(() => document.getElementById('historical-paste')?.focus())
+  }
+
+  const handleOpenFile = (path: string): void => {
+    void window.instadown.openFile(path).catch(() => toast.error(t('historical.errors.openFailed')))
+  }
+
+  const handleRevealFile = (path: string): void => {
+    void window.instadown
+      .revealFile(path)
+      .catch(() => toast.error(t('historical.errors.revealFailed')))
+  }
+
+  const steps = [
+    t('historical.steps.source'),
+    t('historical.steps.review'),
+    t('historical.steps.save')
+  ]
+
   return (
     <Dialog open={open} onClose={onClose} title={t('historical.title')} wide>
       <div className="space-y-4 px-5 py-4">
         <p className="max-w-prose text-xs leading-relaxed text-muted">
           {t('historical.subtitle')}
         </p>
+
+        {/* 三步心智模型：选择来源 → 查看线索 → 检查并保存。
+            当前步骤用颜色和 aria-current 标出，避免用户在一屏里找不到下一步。 */}
+        <ol className="grid grid-cols-3 gap-2" aria-label={t('historical.title')}>
+          {steps.map((label, index) => {
+            const done = index < currentStep || (index === 2 && downloadedCount > 0)
+            const active = index === currentStep
+            return (
+              <li
+                key={label}
+                aria-current={active ? 'step' : undefined}
+                className={cn(
+                  'flex items-center gap-2 rounded-lg border px-2.5 py-2 text-xs',
+                  done && 'border-emerald-500/30 bg-emerald-500/5 text-emerald-700 dark:text-emerald-300',
+                  active &&
+                    !done &&
+                    'border-rose-500/40 bg-rose-500/5 font-medium text-app',
+                  !done && !active && 'border-app text-subtle'
+                )}
+              >
+                <span
+                  className={cn(
+                    'flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-[11px] tabular-nums',
+                    done
+                      ? 'bg-emerald-600 text-white'
+                      : active
+                        ? 'bg-rose-600 text-white'
+                        : 'bg-surface-hover text-subtle'
+                  )}
+                >
+                  {done ? <Check className="h-3 w-3" /> : index + 1}
+                </span>
+                <span className="min-w-0 leading-tight">{label}</span>
+              </li>
+            )
+          })}
+        </ol>
 
         {/* ── 目标与来源 ─────────────────────────────────────────── */}
         <section className="rounded-xl border border-app bg-app-subtle p-4">
@@ -547,7 +698,7 @@ export function HistoricalDiscoveryDialog({
               variant="ghost"
               size="sm"
               disabled={busy || runActive}
-              onClick={() => setPasteOpen((v) => !v)}
+              onClick={() => (pasteOpen ? setPasteOpen(false) : openPaste())}
             >
               <ClipboardPaste className="h-4 w-4" />
               {t('historical.actions.pasteToggle')}
@@ -556,6 +707,13 @@ export function HistoricalDiscoveryDialog({
               <span className="text-xs text-subtle">{t('historical.run.locked')}</span>
             )}
           </div>
+          {!runActive && validSourceIds.length === 0 && (
+            <p role="status" className="mt-2 text-xs leading-relaxed text-amber-700 dark:text-amber-300">
+              {hasOnlineSource
+                ? t('historical.sourcesSelectHint')
+                : t('historical.sourcesNoneAvailable')}
+            </p>
+          )}
         </section>
 
         {pasteOpen && (
@@ -577,7 +735,7 @@ export function HistoricalDiscoveryDialog({
               className="mt-1.5 h-28 w-full resize-y rounded-lg border border-app bg-surface px-3 py-2 text-sm text-app placeholder:text-subtle focus-visible:border-zinc-400 focus-visible:outline-none disabled:opacity-60 dark:focus-visible:border-zinc-500"
             />
             <p id="historical-paste-hint" className="mt-1.5 text-xs leading-relaxed text-subtle">
-              {t('historical.pastePlaceholder')}
+              {t('historical.pasteHint')}
             </p>
             <div className="mt-2 flex justify-end">
               <Button
@@ -850,12 +1008,14 @@ export function HistoricalDiscoveryDialog({
                 </span>
               )}
             </div>
-            <div className="grid gap-4 md:grid-cols-2">
+            <div className="grid items-start gap-4 md:grid-cols-2">
               <HistoricalCandidateList
                 items={candidates}
                 selectedId={selectedCandidateId}
                 loading={candidatesLoading || runActive}
                 onSelect={setSelectedCandidateId}
+                onImport={() => void handleImportFile()}
+                onPaste={openPaste}
               />
               {detail ? (
                 <HistoricalCandidateDetail
@@ -865,6 +1025,9 @@ export function HistoricalDiscoveryDialog({
                   onInspect={() => void handleInspect()}
                   onEnqueue={() => void handleEnqueue()}
                   onOpenLink={(url) => void window.instadown.openExternal(url)}
+                  onOpenFile={handleOpenFile}
+                  onRevealFile={handleRevealFile}
+                  onOpenHistory={onOpenHistory}
                   busy={busy}
                   busyAction={
                     busyAction === 'inspect' || busyAction === 'enqueue'

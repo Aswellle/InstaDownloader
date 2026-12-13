@@ -46,6 +46,8 @@ export const zhCN = {
     tryLabel: '试试：',
     exampleProfile: '@instagram 主页',
     examplePost: '示例帖子',
+    historical: '查找公开的历史帖子',
+    historicalHint: '主页没有可浏览的帖子时，可以从公开存档、搜索服务或你导入的文件里查找线索。',
     steps: {
       paste: '粘贴链接',
       pasteDesc: '帖子 / Reels / 主页链接，或直接输入用户名',
@@ -451,10 +453,17 @@ export const zhCN = {
     title: '查找公开的历史帖子',
     subtitle:
       '从公开网页和搜索服务中查找可能相关的帖子。找到的只是线索，不一定是原图或原视频；保存前会检查来源和是否允许保存。',
+    steps: {
+      source: '选择来源',
+      review: '查看线索',
+      save: '检查并保存'
+    },
     targetLabel: '要查找的 Instagram 用户名',
     targetPlaceholder: '例如 dlwlrma',
-    targetHint: '默认使用当前主页用户名；仅用于这次查找。',
+    targetHint: '只用于这次查找；不会向来源网站发送你的登录信息。',
     sourcesTitle: '来源',
+    sourcesNoneAvailable: '当前没有可用的在线来源，可以先导入文件或粘贴帖子链接。',
+    sourcesSelectHint: '选择至少一个可用来源，或直接导入文件、粘贴文本。',
     sourcesNote:
       '手动导入和公开来源都只会生成线索和来源记录；第三方网站需要逐个审核；不会向任何来源发送你的 Instagram 登录信息。',
     sourceManual: '人工导入',
@@ -477,6 +486,8 @@ export const zhCN = {
     directoryPlaceholder: 'https://…（仅限已审核的网站）',
     directoryNote: '只读取你明确提供的单个页面；不会读取整个网站。',
     searchKeyTitle: '搜索服务密钥',
+    searchKeyConfigure: '配置 Brave 搜索密钥',
+    searchKeyCollapse: '收起',
     searchKeyHint: '密钥只会保存在这台电脑上；没有填写时，Brave 搜索不可用。',
     searchKeyPlaceholder: '粘贴 Brave 搜索密钥',
     searchKeySave: '保存密钥',
@@ -504,6 +515,7 @@ export const zhCN = {
       dismiss: '关闭提示'
     },
     pastePlaceholder: '每行一个 Instagram 帖子链接或帖子编号，也可以粘贴 CSV 表格内容',
+    pasteHint: '每行一条；读取后会先显示预览，确认后才生成线索。',
     import: {
       title: '导入预览',
       summary: '共 {total} 行：有效 {valid} 行，无效 {invalid} 行，重复 {duplicates} 行',
@@ -542,6 +554,8 @@ export const zhCN = {
     candidates: {
       title: '找到的帖子',
       empty: '还没有找到帖子。可以导入线索，或从公开来源查找。',
+      emptyImport: '导入线索文件',
+      emptyPaste: '粘贴帖子链接',
       loading: '正在加载…',
       identity: '作者信息',
       evidenceCount: '来源记录 {n}',
@@ -577,7 +591,13 @@ export const zhCN = {
       inspectHint: '检查只能确认文件能否公开访问，不代表允许保存。',
       selectAsset: '选择此项',
       selectHint: '从左侧选择一条线索，查看来源记录和文件状态。',
-      notDownloadable: '这个文件暂时不能加入下载列表'
+      notDownloadable: '这个文件暂时不能加入下载列表',
+      downloading: '正在下载，完成后这里会自动更新。',
+      savedTitle: '已保存 {n} 个文件到本机',
+      savedHint: '历史归档会记录在下载历史里，和图库分开保存。',
+      openHistory: '在下载历史中查看',
+      openFile: '打开文件',
+      revealFile: '在文件夹中显示'
     },
     assetStatus: {
       metadata_only: '仅有文字信息',
@@ -638,6 +658,8 @@ export const zhCN = {
       candidateNotFound: '找不到这条线索',
       assetNotFound: '找不到这个文件',
       assetNotDownloadable: '这个文件暂时不能下载',
+      openFailed: '无法打开这个文件',
+      revealFailed: '无法在文件夹中显示这个文件',
       rightsNotCleared: '还不能确定是否允许保存，因此暂时不能下载',
       network: '网络连接失败',
       exportFailed: '导出失败',

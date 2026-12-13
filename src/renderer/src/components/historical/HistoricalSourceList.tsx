@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import { Archive, Check, FolderOpen, Info, KeyRound, Search, ShieldCheck } from 'lucide-react'
 import type { HistoricalSearchKeyStatus, HistoricalSourceView } from '@shared/historical'
 import { Badge, Button, Input } from '@/components/ui/primitives'
@@ -52,6 +53,7 @@ export function HistoricalSourceList({
   locked?: boolean
 }) {
   const { t } = useI18n()
+  const [keyOpen, setKeyOpen] = useState(false)
   const networkSources = sources.filter((s) => s.kind !== 'manual_import')
   const brave = sources.find((s) => s.id === 'brave-search')
 
@@ -111,15 +113,37 @@ export function HistoricalSourceList({
         <span>{t('historical.sourcesNote')}</span>
       </p>
 
-      {brave && !keyStatus?.configured && (
+      {brave && !keyStatus?.configured && !keyOpen && (
+        <Button
+          variant="ghost"
+          size="sm"
+          className="self-start"
+          disabled={busy}
+          onClick={() => setKeyOpen(true)}
+        >
+          <KeyRound className="h-3.5 w-3.5" />
+          {t('historical.searchKeyConfigure')}
+        </Button>
+      )}
+
+      {brave && !keyStatus?.configured && keyOpen && (
         <div className="rounded-lg border border-app bg-surface p-3">
-          <label
-            htmlFor="historical-search-key"
-            className="flex items-center gap-1.5 text-xs font-medium text-muted"
-          >
-            <KeyRound className="h-3.5 w-3.5" />
-            {t('historical.searchKeyTitle')}
-          </label>
+          <div className="flex items-center justify-between gap-2">
+            <label
+              htmlFor="historical-search-key"
+              className="flex items-center gap-1.5 text-xs font-medium text-muted"
+            >
+              <KeyRound className="h-3.5 w-3.5" />
+              {t('historical.searchKeyTitle')}
+            </label>
+            <button
+              type="button"
+              className="text-xs text-subtle hover:text-app"
+              onClick={() => setKeyOpen(false)}
+            >
+              {t('historical.searchKeyCollapse')}
+            </button>
+          </div>
           <div className="mt-2 flex items-center gap-2">
             <Input
               id="historical-search-key"
@@ -135,6 +159,7 @@ export function HistoricalSourceList({
             <Button
               variant="outline"
               size="sm"
+              className="shrink-0 whitespace-nowrap"
               disabled={busy || keyInput.trim().length < 8}
               onClick={onSaveKey}
             >

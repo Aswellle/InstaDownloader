@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { toast, Toaster } from 'sonner'
 import { toastError } from '@/lib/toast-error'
+import { toastDownloadResult } from '@/lib/download-toast'
 import { AlertTriangle, RotateCcw, History, LayoutGrid, LogIn, Settings, ChevronDown, ArrowLeft } from 'lucide-react'
 import type { MediaItem } from '@shared/types'
 import { useLibraryStore, currentItems } from '@/stores/library'
@@ -255,8 +256,8 @@ export default function App() {
         duration: r.duration
       }))
       try {
-        const { taskIds } = await window.instadown.addDownload(payload)
-        toast.success(t('download.queued', { n: taskIds.length }))
+        const result = await window.instadown.addDownload(payload)
+        toastDownloadResult(result)
       } catch (e) {
         toastError(t('common.errorDetail', { prefix: t('download.queueFailed'), detail: errorMessage(e) }))
       }
@@ -389,8 +390,8 @@ export default function App() {
       duration: m.duration ?? null
     }))
     try {
-      const { taskIds } = await window.instadown.addDownload(payload)
-      toast.success(t('download.queued', { n: taskIds.length }))
+      const result = await window.instadown.addDownload(payload)
+      toastDownloadResult(result)
     } catch (e) {
       toastError(t('common.errorDetail', { prefix: t('download.queueFailed'), detail: errorMessage(e) }))
     }
@@ -607,7 +608,12 @@ export default function App() {
               </div>
             )}
 
-            {view.mode === 'empty' && <EmptyState onExample={handleParse} />}
+            {view.mode === 'empty' && (
+              <EmptyState
+                onExample={handleParse}
+                onHistorical={() => setHistoricalOpen(true)}
+              />
+            )}
 
             {view.mode === 'loading' && (
               <div>
@@ -802,6 +808,10 @@ export default function App() {
         open={historicalOpen}
         onClose={() => setHistoricalOpen(false)}
         defaultUsername={view.mode === 'profile' ? view.page.user.username : undefined}
+        onOpenHistory={() => {
+          setHistoricalOpen(false)
+          setHistoryOpen(true)
+        }}
       />
       <MediaViewer
         items={viewerItems}

@@ -1,8 +1,15 @@
-import { Aperture, MousePointerClick, Download, FolderTree } from 'lucide-react'
+import { Aperture, MousePointerClick, Download, FolderTree, History } from 'lucide-react'
 import { motion } from 'framer-motion'
+import { Button } from '@/components/ui/primitives'
 import { useI18n } from '@/i18n'
 
-export function EmptyState({ onExample }: { onExample: (text: string) => void }) {
+export function EmptyState({
+  onExample,
+  onHistorical
+}: {
+  onExample: (text: string) => void
+  onHistorical: () => void
+}) {
   const { t } = useI18n()
   const STEPS = [
     { icon: Aperture, title: t('home.steps.paste'), desc: t('home.steps.pasteDesc') },
@@ -56,6 +63,32 @@ export function EmptyState({ onExample }: { onExample: (text: string) => void })
           </motion.div>
         ))}
       </div>
+
+      {/* 主流程之外的第二条入口：主页没有帖子时，用户仍能开始历史查找。 */}
+      <motion.div
+        initial={{ opacity: 0, y: 10 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{ duration: 0.25, delay: 0.34 }}
+        className="mt-6 flex w-full max-w-2xl items-start gap-3 rounded-xl border border-dashed border-app-strong bg-surface/40 p-3.5"
+      >
+        <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-surface-hover">
+          <History className="h-4.5 w-4.5 text-rose-400" />
+        </div>
+        <div className="min-w-0 flex-1">
+          <div className="text-sm font-medium text-app">{t('home.historical')}</div>
+          <div className="mt-0.5 text-xs leading-relaxed text-subtle">
+            {t('home.historicalHint')}
+          </div>
+        </div>
+        <Button
+          variant="outline"
+          size="sm"
+          className="shrink-0 self-center"
+          onClick={onHistorical}
+        >
+          {t('historical.actions.discover')}
+        </Button>
+      </motion.div>
     </div>
   )
 }

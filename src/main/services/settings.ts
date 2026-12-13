@@ -3,6 +3,7 @@ import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type { AppSettings } from '@shared/types'
 import type { Repos } from '../db/repos'
+import { MAX_SESSION_LENGTH } from './settings-validate'
 
 /** 设置存储（SQLite）+ 会话 Cookie（safeStorage 加密，仅本地，docs/11） */
 
@@ -97,6 +98,10 @@ export class SettingsService {
       if (existsSync(this.cookieFile)) {
         writeFileSync(this.cookieFile, '')
       }
+      return
+    }
+    if (value.length > MAX_SESSION_LENGTH) {
+      console.warn('[settings] session value too large; refused')
       return
     }
     // docs/11：不允许明文凭据落盘。系统密钥库不可用（如 Linux 无

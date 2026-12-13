@@ -1,6 +1,7 @@
 import type {
   AppError,
   AppSettings,
+  DownloadAddResult,
   HistoryRow,
   MediaItem,
   MediaRow,
@@ -71,7 +72,7 @@ declare global {
       parseUrl(url: string): Promise<ParseResult | ParseProfileResult | ParseError>
       searchUser(username: string): Promise<{ user: ProfileUser } | ParseError>
       getUserMedia(username: string, maxId?: string): Promise<ProfileMediaPage | ParseError>
-      addDownload(items: DownloadItemInput[]): Promise<{ taskIds: string[] }>
+      addDownload(items: DownloadItemInput[]): Promise<DownloadAddResult>
       getTasks(): Promise<TaskSnapshot[]>
       pauseTask(id: string): Promise<void>
       resumeTask(id: string): Promise<void>

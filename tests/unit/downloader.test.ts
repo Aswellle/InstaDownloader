@@ -29,6 +29,14 @@ describe('isAllowedRedirectUrl', () => {
       expect(isAllowedRedirectUrl(url, hosts), url).toBe(false)
     }
   })
+
+  it('支持 * 子域匹配，但不允许后缀仿冒', () => {
+    expect(isAllowedRedirectUrl('https://cdn.example/a.jpg', ['*.example'])).toBe(true)
+    expect(isAllowedRedirectUrl('https://a.b.example/a.jpg', ['*.example'])).toBe(true)
+    expect(isAllowedRedirectUrl('https://example/a.jpg', ['*.example'])).toBe(true)
+    expect(isAllowedRedirectUrl('https://example.evil/a.jpg', ['*.example'])).toBe(false)
+    expect(isAllowedRedirectUrl('https://notexample/a.jpg', ['*.example'])).toBe(false)
+  })
 })
 
 describe('TaskManager 请求头与重定向选项', () => {
@@ -55,7 +63,7 @@ describe('TaskManager 请求头与重定向选项', () => {
     }))
   }
 
-  it('默认仍发送 Instagram Referer，且不设置重定向白名单', async () => {
+  it('默认发送 Instagram Referer，并带 IG CDN 跳转白名单', async () => {
     const seen: Array<{ headers?: Record<string, string>; allowed?: readonly string[] }> = []
     const transport: Transport = async (opts) => {
       seen.push({ headers: opts.headers, allowed: opts.allowedRedirectHosts })
@@ -71,7 +79,12 @@ describe('TaskManager 请求头与重定向选项', () => {
       await new Promise((r) => setTimeout(r, 10))
     }
     expect(seen[0].headers).toEqual({ Referer: 'https://www.instagram.com/' })
-    expect(seen[0].allowed).toBeUndefined()
+    expect(seen[0].allowed).toEqual([
+      'cdn.example',
+      '*.cdninstagram.com',
+      '*.fbcdn.net',
+      '*.instagram.com'
+    ])
   })
 
   it('历史任务：显式空请求头 + host 白名单会传到传输层', async () => {

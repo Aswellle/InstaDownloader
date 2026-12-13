@@ -79,6 +79,40 @@ describe('TaskManager 状态机', () => {
     expect(events.some((e) => e.kind === 'progress')).toBe(true)
   })
 
+  it('普通任务的重定向白名单包含 IG CDN 后缀', async () => {
+    let seen: readonly string[] | undefined
+    const transport: Transport = async (opts) => {
+      seen = opts.allowedRedirectHosts
+      opts.onResponse?.({ status: 200, total: 100 })
+      opts.onData(Buffer.alloc(100, 1))
+      return { status: 200, total: 100 }
+    }
+    const tm = new TaskManager(repos, transport)
+    const [task] = tm.enqueue(items(dir, 1))
+    await waitFor(() => tm.get(task.id)!.status === 'SUCCESS')
+    expect(seen).toEqual([
+      'cdn.example',
+      '*.cdninstagram.com',
+      '*.fbcdn.net',
+      '*.instagram.com'
+    ])
+  })
+
+  it('历史任务的重定向白名单只含原始 host', async () => {
+    let seen: readonly string[] | undefined
+    const transport: Transport = async (opts) => {
+      seen = opts.allowedRedirectHosts
+      opts.onResponse?.({ status: 200, total: 100 })
+      opts.onData(Buffer.alloc(100, 1))
+      return { status: 200, total: 100 }
+    }
+    const tm = new TaskManager(repos, transport)
+    tm.setHistoricalTaskLookup(() => true)
+    const [task] = tm.enqueue(items(dir, 1))
+    await waitFor(() => tm.get(task.id)!.status === 'SUCCESS')
+    expect(seen).toEqual(['cdn.example'])
+  })
+
   it('并发不超过限制', async () => {
     const gated = makeGatedTransport()
     const tm = new TaskManager(repos, gated.transport)
@@ -218,6 +252,64 @@ describe('TaskManager 状态机', () => {
     await waitFor(() => tm.get(task.id)!.status === 'CANCELED')
     await new Promise((r) => setTimeout(r, 50))
     expect(tm.get(task.id)!.status).toBe('CANCELED')
+  })
+
+  it('remove 暂停任务会清理 .part', async () => {
+    const gate: Array<() => void> = []
+    const transport: Transport = async (opts) => {
+      opts.onResponse?.({ status: 200, total: 200 })
+      opts.onData(Buffer.alloc(50, 1))
+      await new Promise<void>((r) => gate.push(r))
+      return { status: 200, total: 200 }
+    }
+    const tm = new TaskManager(repos, transport)
+    const dest = join(dir, 'remove-paused.bin')
+    const [task] = tm.enqueue([{ ...items(dir, 1)[0], destPath: dest }])
+    await waitFor(() => tm.get(task.id)!.status === 'DOWNLOADING')
+    tm.pause(task.id)
+    await waitFor(() => tm.get(task.id)!.status === 'PAUSED')
+    expect(existsSync(`${dest}.part`)).toBe(true)
+    tm.remove(task.id)
+    expect(existsSync(`${dest}.part`)).toBe(false)
+    gate.forEach((r) => r())
+  })
+
+  it('传输失败且任务已 remove 时不留下 .part 或 FAILED 事件', async () => {
+    let tm: TaskManager
+    const events: TaskEvent[] = []
+    const transport: Transport = async (opts) => {
+      opts.onResponse?.({ status: 200, total: 100 })
+      opts.onData(Buffer.alloc(20, 1))
+      throw new Error('boom')
+    }
+    tm = new TaskManager(repos, transport, (e) => {
+      events.push(e)
+      if (e.kind === 'status' && e.status === 'DOWNLOADING') tm.remove(e.id)
+    })
+    const dest = join(dir, 'remove-failed.bin')
+    const [task] = tm.enqueue([{ ...items(dir, 1)[0], destPath: dest }])
+    await waitFor(() => tm.get(task.id) === null)
+    // 队列内部还有 1s + 4s 的两次重试退避，等它走完 catch 身份检查。
+    await new Promise((r) => setTimeout(r, 6000))
+    expect(existsSync(`${dest}.part`)).toBe(false)
+    expect(events.some((e) => e.kind === 'status' && e.status === 'FAILED')).toBe(false)
+  })
+
+  it('下载中 remove 后不会留下孤儿文件或历史', async () => {
+    // 在 DOWNLOADING 事件里同步 remove：此时 begin() 尚未安装 AbortController，
+    // 传输不会被中止，必然走“传输完成但任务已删除”的成功路径，专门覆盖
+    // begin() 里的身份检查（旧实现会留下最终文件 + 孤儿 history）。
+    let tm: TaskManager
+    tm = new TaskManager(repos, autoTransport, (e) => {
+      if (e.kind === 'status' && e.status === 'DOWNLOADING') tm.remove(e.id)
+    })
+    const dest = join(dir, 'remove-race.bin')
+    const [task] = tm.enqueue([{ ...items(dir, 1)[0], destPath: dest }])
+    await waitFor(() => tm.get(task.id) === null)
+    await new Promise((r) => setTimeout(r, 100))
+    expect(existsSync(dest)).toBe(false)
+    expect(existsSync(`${dest}.part`)).toBe(false)
+    expect(repos.listHistory().some((h) => h.task_id === task.id)).toBe(false)
   })
 
   it('同 destPath 的活动任务阻止重复入队', async () => {

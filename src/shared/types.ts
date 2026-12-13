@@ -88,6 +88,22 @@ export type TaskEvent =
   | { kind: 'created'; id: string; status: TaskStatus; destPath?: string }
   | { kind: 'removed'; id: string }
 
+/** download:add 被拒条目的稳定原因码（文案由渲染层 i18n 映射） */
+export type DownloadRejectionReason = 'invalid' | 'unsafe_url' | 'batch_limit'
+
+export interface DownloadRejection {
+  /** 原始入参数组中的下标，便于渲染层定位到具体条目 */
+  index: number
+  reason: DownloadRejectionReason
+}
+
+export interface DownloadAddResult {
+  taskIds: string[]
+  /** 被拒总数（可能大于 rejected.length：明细最多回传 100 条） */
+  rejectedCount: number
+  rejected: DownloadRejection[]
+}
+
 export type AppErrorCode =
   | 'E_INVALID_URL'
   | 'E_PARSE_FAILED'

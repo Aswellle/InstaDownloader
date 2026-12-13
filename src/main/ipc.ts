@@ -15,14 +15,13 @@ import type { HistoricalResult } from '@shared/historical'
 import type { Repos, TaskRow } from './db/repos'
 import type { WorkerManager } from './services/worker-manager'
 import type { SettingsService } from './services/settings'
-import type { TaskManager, EnqueueItem } from './services/queue'
-import { planPath, extFromUrl } from './services/files'
+import type { TaskManager } from './services/queue'
 import { toIpcHandler } from './ipc-helpers'
 import { setUiLocale, uiLocale } from './services/ui-locale'
 import { mediaRowsFromItems } from './services/media-rows'
 import { ProfileArchive } from './services/profile-archive'
-import { sanitizeDownloadItems } from './services/download-input'
-import { sanitizeSettingsPatch } from './services/settings-validate'
+import { addDownloads } from './services/download-add'
+import { sanitizeSessionValue, sanitizeSettingsPatch } from './services/settings-validate'
 import {
   resolveAllowedDownloadPath,
   resolveOpenableMediaPath
@@ -259,53 +258,12 @@ export function registerIpc(deps: IpcDeps): void {
   })
 
   // ------------------------------------------------------------ 下载
-  handle(
-    'download:add',
-    (raw: unknown) => {
-      // 信任边界：渲染层入参逐项校验（见 download-input.ts）
-      const items = sanitizeDownloadItems(raw)
-      if (items.length === 0) return { taskIds: [] as string[] }
-      const dir = settings.get().downloadDir
-      const enqueue: EnqueueItem[] = items.map((m) => {
-        const index = m.indexNo > 1 ? `_${m.indexNo}` : ''
-        const base = `${m.author}_${m.shortcode || m.id}${index}`
-        const dest = planPath({
-          root: dir,
-          author: m.author,
-          takenAt: m.takenAt,
-          type: m.type,
-          base,
-          ext: extFromUrl(m.url, m.type)
-        })
-        repos.upsertMedia({
-          id: m.id,
-          platform: 'instagram',
-          shortcode: m.shortcode,
-          author: m.author,
-          url: m.url,
-          thumb_url: m.thumbUrl ?? null,
-          type: m.type,
-          width: m.width ?? null,
-          height: m.height ?? null,
-          duration: m.duration ?? null,
-          caption: null,
-          taken_at: m.takenAt ?? null,
-          created_at: Date.now()
-        })
-        return {
-          mediaId: m.id,
-          url: m.url,
-          author: m.author,
-          type: m.type,
-          shortcode: m.shortcode,
-          indexNo: m.indexNo,
-          takenAt: m.takenAt ?? null,
-          destPath: dest
-        }
-      })
-      const created = tasks.enqueue(enqueue)
-      return { taskIds: created.map((t) => t.id) }
-    }
+  handle('download:add', (raw: unknown) =>
+    addDownloads(raw, {
+      downloadDir: settings.get().downloadDir,
+      upsertMedia: (row) => repos.upsertMedia(row),
+      enqueue: (items) => tasks.enqueue(items)
+    })
   )
 
   handle('tasks:list', () => tasks.snapshot().map(rowToSnapshot))
@@ -397,9 +355,11 @@ export function registerIpc(deps: IpcDeps): void {
     if (r.canceled || r.filePaths.length === 0) return null
     return settings.set({ downloadDir: r.filePaths[0] }).downloadDir
   })
-  handle('settings:session:set', (value: string | null) => {
-    settings.setSession(value)
-    return worker.setSession(value)
+  handle('settings:session:set', (value: unknown) => {
+    const clean = sanitizeSessionValue(value)
+    if (clean === undefined) throw new Error('invalid session')
+    settings.setSession(clean)
+    return worker.setSession(clean)
   })
   handle('settings:session:has', () => settings.hasSession())
   handle('clipboard:readText', () => clipboard.readText())

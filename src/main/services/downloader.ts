@@ -147,5 +147,13 @@ export function isAllowedRedirectUrl(
   if (u.port !== '' && u.port !== '443') return false
   const host = u.hostname.toLowerCase().replace(/\.$/, '')
   if (!host) return false
-  return allowedHosts.some((h) => h.toLowerCase().replace(/\.$/, '') === host)
+  return allowedHosts.some((entry) => {
+    const h = entry.toLowerCase().replace(/\.$/, '')
+    if (h === host) return true
+    // `*.example.com` 只匹配 example.com 本身及其子域，不接受
+    // `example.com.evil.test` 这类后缀仿冒。
+    if (!h.startsWith('*.')) return false
+    const base = h.slice(2)
+    return base.length > 0 && (host === base || host.endsWith(`.${base}`))
+  })
 }

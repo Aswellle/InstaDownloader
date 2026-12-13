@@ -1,6 +1,7 @@
 import { useCallback } from 'react'
 import { toast } from 'sonner'
 import { toastError } from '@/lib/toast-error'
+import { toastDownloadResult } from '@/lib/download-toast'
 import type { MediaItem } from '@shared/types'
 import { useTaskStore } from '@/stores/tasks'
 import { useLibraryStore } from '@/stores/library'
@@ -33,8 +34,8 @@ export function useContextMenuActions() {
       duration: m.duration ?? null
     }))
     try {
-      const { taskIds } = await window.instadown.addDownload(payload)
-      toast.success(i18nT('download.queued', { n: taskIds.length }))
+      const result = await window.instadown.addDownload(payload)
+      toastDownloadResult(result)
     } catch (e) {
       toastError(i18nT('common.errorDetail', { prefix: i18nT('download.queueFailed'), detail: errorMessage(e) }))
     }

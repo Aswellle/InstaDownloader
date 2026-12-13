@@ -19,6 +19,9 @@ import type { TaskEvent } from '@shared/types'
 
 const MAX_ATTEMPTS = 3
 
+/** 普通 Instagram 下载允许的 CDN 跳转后缀；原始 host 始终额外放行。 */
+const INSTAGRAM_REDIRECT_HOSTS = ['*.cdninstagram.com', '*.fbcdn.net', '*.instagram.com'] as const
+
 export interface EnqueueItem {
   mediaId: string
   url: string
@@ -260,7 +263,13 @@ export class TaskManager {
       if (entry) {
         entry.reason = 'cancel'
         entry.c.abort()
+      } else {
+        // 控制器尚未安装：begin() 可能还没真正开始传输，直接清理残留
+        // 半成品；随后 begin() 的 catch 身份检查也会兜底。
+        this.cleanupPart(row, id)
       }
+    } else {
+      this.cleanupPart(row, id)
     }
     this.waiting = this.waiting.filter((x) => x !== id)
     this.rows.delete(id)
@@ -268,6 +277,22 @@ export class TaskManager {
     this.redirectsByTask.delete(id)
     this.repos.deleteTask(id)
     this.emit({ kind: 'removed', id })
+  }
+
+  /** 同一 destPath 是否已被另一任务占用；用于避免清理误删新任务文件。 */
+  private destUsedByOther(row: TaskRow, id: string): boolean {
+    if (!row.dest_path) return false
+    return [...this.rows.values()].some((r) => r.id !== id && r.dest_path === row.dest_path)
+  }
+
+  /** 清理 .part；任务已被 remove 且 dest 被新任务复用时保留。 */
+  private cleanupPart(row: TaskRow, id: string): void {
+    if (!row.dest_path || this.destUsedByOther(row, id)) return
+    try {
+      rmSync(`${row.dest_path}.part`, { force: true })
+    } catch {
+      /* 清理失败不影响移除语义 */
+    }
   }
 
   private pump(): void {
@@ -289,6 +314,21 @@ export class TaskManager {
     this.emit({ kind: 'status', id, status: 'DOWNLOADING' })
     try {
       const size = await this.runTransfer(row)
+      // remove() 可能在传输期间把任务从 rows/DB 删除。此时 begin() 仍
+      // 持有旧 row 引用；若继续走成功路径，会把已删除任务的文件留在
+      // 磁盘并插入一条孤儿 history。传输已完成，清理刚落盘的最终文件。
+      if (this.rows.get(id) !== row) {
+        // 同一 destPath 可能已被用户重新入队；此时不能删除新任务的
+        // 最终文件（旧传输的 rename 可能已覆盖它）。
+        if (row.dest_path && !this.destUsedByOther(row, id)) {
+          try {
+            rmSync(row.dest_path, { force: true })
+          } catch {
+            /* 清理失败不影响移除语义 */
+          }
+        }
+        return
+      }
       row.status = 'SUCCESS'
       row.progress = 1
       row.downloaded = size
@@ -313,6 +353,12 @@ export class TaskManager {
       const filename = row.dest_path!.split(/[\\/]/).pop() ?? row.dest_path!
       this.onDownloadComplete(filename, row.dest_path!)
     } catch (e) {
+      // 任务在传输失败/被中止期间已被 remove：不再写 DB、不再发事件；
+      // 清理本次传输可能留下的 .part（dest 被新任务复用时保留）。
+      if (this.rows.get(id) !== row) {
+        this.cleanupPart(row, id)
+        return
+      }
       if (e instanceof TaskAbort) {
         // pause 之后又 cancel 时，捕获的 e.reason 仍可能是 pause；以
         // 控制器最新 reason / row.status 为准，避免把 CANCELED 覆盖回 PAUSED。
@@ -570,19 +616,19 @@ export class TaskManager {
 
   /**
    * 重定向白名单：历史任务默认只允许下载 URL 的同一 host；普通
-   * Instagram 任务返回 undefined（沿用原有自动跟随行为）。
+   * Instagram 任务允许原始 host 与已知 IG CDN 后缀，阻止跳到任意域
+   * 或 IP 字面量。没有有效 URL 时返回空数组，由传输层拒绝所有跳转。
    */
   private redirectHostsFor(row: TaskRow): readonly string[] | undefined {
     const explicit = this.redirectsByTask.get(row.id)
     if (explicit !== undefined) return explicit
-    if (this.historicalTaskLookup?.(row.id)) {
-      try {
-        return [new URL(row.url).hostname.toLowerCase()]
-      } catch {
-        return []
-      }
+    try {
+      const host = new URL(row.url).hostname.toLowerCase()
+      if (this.historicalTaskLookup?.(row.id)) return [host]
+      return [host, ...INSTAGRAM_REDIRECT_HOSTS]
+    } catch {
+      return []
     }
-    return undefined
   }
 
   private report(row: TaskRow, absolute: number, total: number): void {

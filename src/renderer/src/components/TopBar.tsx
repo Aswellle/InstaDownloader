@@ -65,14 +65,21 @@ export function TopBar({
     return () => window.removeEventListener('keydown', onKey)
   }, [])
 
-  // 点击外部关闭语言下拉
+  // 点击外部或按 Esc 关闭语言下拉。
   useEffect(() => {
     if (!langOpen) return
     const onDown = (e: MouseEvent) => {
       if (!langRef.current?.contains(e.target as Node)) setLangOpen(false)
     }
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setLangOpen(false)
+    }
     window.addEventListener('mousedown', onDown)
-    return () => window.removeEventListener('mousedown', onDown)
+    window.addEventListener('keydown', onKey)
+    return () => {
+      window.removeEventListener('mousedown', onDown)
+      window.removeEventListener('keydown', onKey)
+    }
   }, [langOpen])
 
   const submit = () => {
@@ -101,6 +108,49 @@ export function TopBar({
     'zh-CN': t('topBar.languageZh'),
     en: t('topBar.languageEn')
   }
+
+  const languageItems = () => (
+    <>
+      <button
+        role="menuitemradio"
+        aria-checked={!followingSystem && locale === 'zh-CN'}
+        onClick={() => pickLang('zh-CN')}
+        className={`flex w-full items-center justify-between px-3 py-2 text-left text-xs hover:bg-surface-hover ${
+          !followingSystem && locale === 'zh-CN'
+            ? 'text-rose-600 dark:text-rose-400'
+            : 'text-app'
+        }`}
+      >
+        {t('topBar.languageZh')}
+        {!followingSystem && locale === 'zh-CN' && <span aria-hidden>✓</span>}
+      </button>
+      <button
+        role="menuitemradio"
+        aria-checked={!followingSystem && locale === 'en'}
+        onClick={() => pickLang('en')}
+        className={`flex w-full items-center justify-between px-3 py-2 text-left text-xs hover:bg-surface-hover ${
+          !followingSystem && locale === 'en'
+            ? 'text-rose-600 dark:text-rose-400'
+            : 'text-app'
+        }`}
+      >
+        {t('topBar.languageEn')}
+        {!followingSystem && locale === 'en' && <span aria-hidden>✓</span>}
+      </button>
+      <div className="my-1 h-px bg-app-strong" />
+      <button
+        role="menuitemradio"
+        aria-checked={followingSystem}
+        onClick={() => pickLang(null)}
+        className={`flex w-full items-center justify-between px-3 py-2 text-left text-xs hover:bg-surface-hover ${
+          followingSystem ? 'text-rose-600 dark:text-rose-400' : 'text-muted'
+        }`}
+      >
+        {t('settings.languageAuto')}
+        {followingSystem && <span aria-hidden>✓</span>}
+      </button>
+    </>
+  )
 
   return (
     <div className="flex h-full items-center gap-3">
@@ -131,7 +181,8 @@ export function TopBar({
             className="absolute right-2 top-1/2 flex h-6 -translate-y-1/2 items-center gap-1 rounded-md bg-surface-hover px-2 text-xs text-muted hover:bg-surface-active"
             title={t('topBar.pasteTooltip')}
           >
-            <ClipboardPaste className="h-3 w-3" /> {t('topBar.paste')}
+            <ClipboardPaste className="h-3 w-3" />
+            {t('topBar.paste')}
           </button>
         </div>
         <Button variant="primary" size="md" onClick={submit} disabled={!value.trim()}>
@@ -139,14 +190,9 @@ export function TopBar({
         </Button>
       </div>
 
-      {/* 右侧：语言切换 + IG 账号入口。
-          语言切换放在最右（窗口控制按钮左侧第一个可见控件），
-          下拉里标注"跟随系统"状态；设置入口在左上角图标组。
-          shrink-0 + 不换行：窗口较窄时由中间输入框让位 —— 此前右侧
-          群组被弹性压缩，登录按钮文字被挤成两行。 */}
+      {/* 右侧：语言切换 + IG 账号入口。历史发现入口放在主页空状态，
+          顶栏不再重复占位。 */}
       <div className="no-drag flex shrink-0 items-center gap-2 pr-1">
-        {/* 语言切换：地球图标 + 当前语言短名，下拉选择。
-            需求要求入口在主窗口右侧且显眼 —— 图标 + 文字比纯图标可发现性高。 */}
         <div className="relative" ref={langRef}>
           <button
             onClick={() => setLangOpen((v) => !v)}
@@ -164,37 +210,7 @@ export function TopBar({
               role="menu"
               className="absolute right-0 top-9 z-50 w-44 overflow-hidden rounded-xl border border-app bg-surface py-1 shadow-2xl"
             >
-              <button
-                role="menuitem"
-                onClick={() => pickLang('zh-CN')}
-                className={`flex w-full items-center justify-between px-3 py-2 text-left text-xs hover:bg-surface-hover ${
-                  locale === 'zh-CN' ? 'text-rose-600 dark:text-rose-400' : 'text-app'
-                }`}
-              >
-                {t('topBar.languageZh')}
-                {locale === 'zh-CN' && <span aria-hidden>✓</span>}
-              </button>
-              <button
-                role="menuitem"
-                onClick={() => pickLang('en')}
-                className={`flex w-full items-center justify-between px-3 py-2 text-left text-xs hover:bg-surface-hover ${
-                  locale === 'en' ? 'text-rose-600 dark:text-rose-400' : 'text-app'
-                }`}
-              >
-                {t('topBar.languageEn')}
-                {locale === 'en' && <span aria-hidden>✓</span>}
-              </button>
-              <div className="my-1 h-px bg-app-strong" />
-              <button
-                role="menuitem"
-                onClick={() => pickLang(null)}
-                className={`flex w-full items-center justify-between px-3 py-2 text-left text-xs hover:bg-surface-hover ${
-                  followingSystem ? 'text-rose-600 dark:text-rose-400' : 'text-muted'
-                }`}
-              >
-                {t('settings.languageAuto')}
-                {followingSystem && <span aria-hidden>✓</span>}
-              </button>
+              {languageItems()}
             </div>
           )}
         </div>

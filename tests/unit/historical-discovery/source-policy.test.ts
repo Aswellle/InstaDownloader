@@ -55,14 +55,16 @@ describe('isPrivateIp', () => {
       '172.16.0.1', '172.31.255.255', '192.168.1.1', '192.0.2.10', '198.18.0.1',
       '198.51.100.2', '203.0.113.5', '224.0.0.1', '255.255.255.255',
       '::1', '::', 'fe80::1', 'fc00::1', 'fd12::1', 'ff02::1',
-      '::ffff:127.0.0.1', '2001:db8::1', 'not-an-ip'
+      '::ffff:127.0.0.1', '2001:db8::1', 'not-an-ip',
+      '0:0:0:0:0:0:0:1', '0:0:0:0:0:0:0:0', '::ffff:7f00:1',
+      '64:ff9b::7f00:1'
     ]) {
       expect(isPrivateIp(ip), ip).toBe(true)
     }
   })
 
   it('公网地址', () => {
-    for (const ip of ['8.8.8.8', '1.1.1.1', '93.184.216.34', '2606:4700::1111']) {
+    for (const ip of ['8.8.8.8', '1.1.1.1', '93.184.216.34', '2606:4700::1111', '::ffff:8.8.8.8', '::ffff:808:808']) {
       expect(isPrivateIp(ip), ip).toBe(false)
     }
   })
@@ -74,6 +76,17 @@ describe('checkHostResolution', () => {
       if (rows instanceof Error) throw rows
       return rows
     }
+
+  it('allowBenchmark 放行 198.18/15 fake-IP，默认仍按私网拒绝', async () => {
+    const rows = [{ address: '198.18.0.109', family: 4 }]
+    expect(await checkHostResolution('cdn.example', lookup(rows))).toEqual({
+      ok: false,
+      reason: 'private_address'
+    })
+    expect(
+      await checkHostResolution('cdn.example', lookup(rows), { allowBenchmark: true })
+    ).toEqual({ ok: true, addresses: ['198.18.0.109'] })
+  })
 
   it('公网解析通过；任一私网地址即拒绝；解析失败拒绝', async () => {
     expect(await checkHostResolution('cdn.example', lookup([{ address: '93.184.216.34', family: 4 }]))).toEqual({

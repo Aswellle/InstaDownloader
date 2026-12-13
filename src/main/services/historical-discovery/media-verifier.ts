@@ -117,7 +117,11 @@ export class MediaVerifier {
         if (checked.reason === 'invalid') return { ok: false, status: 'unavailable', reason: 'invalid_url' }
         return { ok: false, status: 'access_restricted', reason: checked.reason }
       }
-      const host = await checkHostResolution(checked.hostname, this.lookup)
+      // 与来源请求一致：允许代理把公网域名映射到 198.18.0.0/15 的 fake-IP；
+      // 该绕过只针对 benchmark 段，私网/环回/链路本地仍会被拒绝。
+      const host = await checkHostResolution(checked.hostname, this.lookup, {
+        allowBenchmark: true
+      })
       if (!host.ok) {
         return { ok: false, status: 'access_restricted', reason: host.reason }
       }

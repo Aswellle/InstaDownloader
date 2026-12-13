@@ -78,7 +78,7 @@ describe('mergeDiscoveryRecords', () => {
 
     const aaa = repos.findCandidate(target.targetKey, 'AAA', null)!
     expect(repos.listEvidence(aaa.id)).toHaveLength(2)
-    expect(aaa.identity_status).toBe('verified_official_post')
+    expect(aaa.identity_status).toBe('probable_official_post')
     expect(repos.getCandidate(aaa.id)!.claimed_author).toBe('dlwlrma')
     expect(repos.listAssets(aaa.id)).toHaveLength(1)
     expect(repos.listAssets(aaa.id)[0]).toMatchObject({

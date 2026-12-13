@@ -97,7 +97,7 @@ describe('HistoricalDiscoveryService', () => {
     const page = service.listCandidates({ runId: imported.run.id })
     expect(page.total).toBe(1)
     const candidateId = page.items[0].id
-    expect(page.items[0].identityStatus).toBe('verified_official_post')
+    expect(page.items[0].identityStatus).toBe('probable_official_post')
 
     const before = service.getCandidateDetail(candidateId)!
     expect(before.assets).toHaveLength(1)

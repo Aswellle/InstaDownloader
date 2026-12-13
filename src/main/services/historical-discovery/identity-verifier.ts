@@ -8,8 +8,9 @@ import { normalizeUsername } from './url-normalizer'
 /**
  * 归属裁决：基于“来源记录明确声明的作者 + 来源类型”，不做浮点打分。
  *
- * - 结构化来源（人工导入 / 官方索引 / 目录记录）明确 owner 与目标一致
- *   → verified_official_post。
+ * - 官方索引 / 目录记录明确 owner 与目标一致 → verified_official_post。
+ * - 人工导入是用户提供的线索，不是来源方出具的结构化记录；即使作者
+ *   与目标一致也只能作为 probable，不能自证为官方原帖。
  * - 搜索摘要、网页快照、粉丝档案的同类声明 → probable（二手证据）。
  * - 多个独立来源但都无作者字段 → probable（支持但没有直接 owner 证据）。
  * - 粉丝档案线索 → fan_archive_reference，单独分组。
@@ -25,7 +26,6 @@ export interface IdentityEvidence {
 }
 
 const STRUCTURED = new Set<HistoricalEvidenceType>([
-  'user_import',
   'official_index',
   'directory_record'
 ])

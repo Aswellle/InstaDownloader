@@ -71,6 +71,8 @@ interface ManifestFile {
 export class ProvenanceService {
   private readonly fs: ManifestFs
   private readonly now: () => number
+  /** 串行化 manifest 的读-改-写，避免并发完成时后写覆盖先写 */
+  private writeChain: Promise<void> = Promise.resolve()
 
   constructor(
     private readonly opts: {
@@ -93,7 +95,25 @@ export class ProvenanceService {
     )
   }
 
-  async record(
+  record(
+    username: string,
+    entry: Omit<ManifestEntry, 'completedAt'> & { completedAt?: number }
+  ): Promise<string> {
+    // 同一进程内并发下载完成时，record() 的 read-modify-write 会互相
+    // 覆盖（两个调用都读到旧清单，后写者丢掉先写者的条目）。串行化
+    // 整条链；单条失败不阻断后续写入。
+    const run = this.writeChain.then(
+      () => this.recordNow(username, entry),
+      () => this.recordNow(username, entry)
+    )
+    this.writeChain = run.then(
+      () => undefined,
+      () => undefined
+    )
+    return run
+  }
+
+  private async recordNow(
     username: string,
     entry: Omit<ManifestEntry, 'completedAt'> & { completedAt?: number }
   ): Promise<string> {

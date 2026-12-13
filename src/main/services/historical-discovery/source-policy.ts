@@ -100,10 +100,29 @@ export function isPrivateIp(ip: string): boolean {
   }
   if (fam === 6) {
     if (v === '::1' || v === '::') return true
+    // 点分 IPv4-mapped 形式无法被 ipv6Bytes 解析，先单独处理
     const mapped = /^::ffff:(\d+\.\d+\.\d+\.\d+)$/.exec(v)
     if (mapped) return isPrivateIp(mapped[1])
     const bytes = ipv6Bytes(v)
     if (!bytes) return true
+    if (bytes.every((b) => b === 0)) return true // :: 全零
+    const embedded = `${bytes[12]}.${bytes[13]}.${bytes[14]}.${bytes[15]}`
+    // ::ffff:0:0/96 的十六进制写法（如 ::ffff:7f00:1 → 127.0.0.1）
+    if (bytes.slice(0, 10).every((b) => b === 0) && bytes[10] === 0xff && bytes[11] === 0xff) {
+      return isPrivateIp(embedded)
+    }
+    // IPv4-compatible（已废弃，但部分栈仍按 IPv4 连接）：::a.b.c.d
+    if (bytes.slice(0, 12).every((b) => b === 0)) return isPrivateIp(embedded)
+    // NAT64 well-known prefix 64:ff9b::/96
+    if (
+      bytes[0] === 0x00 &&
+      bytes[1] === 0x64 &&
+      bytes[2] === 0xff &&
+      bytes[3] === 0x9b &&
+      bytes.slice(4, 12).every((b) => b === 0)
+    ) {
+      return isPrivateIp(embedded)
+    }
     if ((bytes[0] & 0xfe) === 0xfc) return true // fc00::/7 unique local
     if (bytes[0] === 0xfe && (bytes[1] & 0xc0) === 0x80) return true // fe80::/10
     if (bytes[0] === 0xff) return true // multicast
@@ -134,9 +153,25 @@ function ipv6Bytes(ip: string): number[] | null {
   return [...a, ...new Array(fill).fill(0), ...b]
 }
 
+/** RFC 2544 基准测试段（198.18.0.0/15）。Clash 等 TUN 代理常用作
+ *  fake-IP：域名在这里解析出合成地址，再由代理转发到真实公网主机。
+ *  它不是本机/内网地址；普通下载与历史发现中所有“公网内容”路径都
+ *  需要显式放行（allowBenchmark: true），其余私网/环回/链路本地地址
+ *  仍按不可信处理。 */
+export function isBenchmarkIp(ip: string): boolean {
+  if (isIP(ip.trim()) !== 4) return false
+  const [a, b] = ip.trim().split('.').map(Number)
+  return a === 198 && (b === 18 || b === 19)
+}
+
 export type HostCheck =
   | { ok: true; addresses: string[] }
   | { ok: false; reason: 'dns' | 'private_address' }
+
+export interface HostCheckOptions {
+  /** 放行 198.18.0.0/15 的代理 fake-IP（仅限明确走公网内容的调用方） */
+  allowBenchmark?: boolean
+}
 
 /**
  * 解析 hostname 并拒绝任何私网地址（全部解析结果都必须是公网）。
@@ -145,10 +180,14 @@ export type HostCheck =
  */
 export async function checkHostResolution(
   hostname: string,
-  lookup: LookupFn = defaultLookup
+  lookup: LookupFn = defaultLookup,
+  opts: HostCheckOptions = {}
 ): Promise<HostCheck> {
+  const blocked = (addr: string): boolean =>
+    isPrivateIp(addr) && !(opts.allowBenchmark && isBenchmarkIp(addr))
+
   if (isIP(hostname) !== 0) {
-    return isPrivateIp(hostname)
+    return blocked(hostname)
       ? { ok: false, reason: 'private_address' }
       : { ok: true, addresses: [hostname] }
   }
@@ -160,7 +199,7 @@ export async function checkHostResolution(
   }
   if (!rows || rows.length === 0) return { ok: false, reason: 'dns' }
   const addresses = rows.map((r) => r.address)
-  if (addresses.some(isPrivateIp)) return { ok: false, reason: 'private_address' }
+  if (addresses.some(blocked)) return { ok: false, reason: 'private_address' }
   return { ok: true, addresses }
 }
 

@@ -19,9 +19,9 @@ function ev(
 }
 
 describe('verifyIdentity', () => {
-  it('结构化来源明确 owner → verified', () => {
+  it('官方索引/目录记录明确 owner → verified；人工导入只是 probable', () => {
     expect(verifyIdentity([ev('manual-import', 'user_import', 'dlwlrma')], target)).toBe(
-      'verified_official_post'
+      'probable_official_post'
     )
     expect(verifyIdentity([ev('dir', 'directory_record', '@IU')], target)).toBe(
       'verified_official_post'
@@ -68,12 +68,12 @@ describe('verifyIdentity', () => {
     ).toBe('unverified_candidate')
   })
 
-  it('正面证据优先于冲突记录', () => {
+  it('正面证据优先于冲突记录，但人工导入不能自证为 verified', () => {
     expect(
       verifyIdentity(
         [ev('manual-import', 'user_import', 'dlwlrma'), ev('manual-import', 'user_import', 'other')],
         target
       )
-    ).toBe('verified_official_post')
+    ).toBe('probable_official_post')
   })
 })

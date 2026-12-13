@@ -139,6 +139,15 @@ describe('MediaVerifier', () => {
     ).resolves.toMatchObject({ ok: false, status: 'unavailable', reason: 'too_large' })
   })
 
+  it('代理 fake-IP（198.18/15）按公网目标放行，真正的私网仍拒绝', async () => {
+    const request: MediaRequestFn = async () =>
+      okResponse({ 'content-type': 'image/png', 'content-length': '8' })
+    const r = await verifier(request, {
+      lookup: async () => [{ address: '198.18.0.184', family: 4 }]
+    }).verify({ url: 'https://cdn.example/a.png', allowedHosts: ['cdn.example'] })
+    expect(r).toMatchObject({ ok: true, status: 'public_copy_available' })
+  })
+
   it('私网解析、重定向循环、网络错误都拒绝且不发请求或及时停止', async () => {
     let called = 0
     const request: MediaRequestFn = async () => {

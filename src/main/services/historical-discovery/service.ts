@@ -575,7 +575,11 @@ export class HistoricalDiscoveryService {
         result.rejected.push({ assetId: id, reason: `unsafe_url_${checked.reason}` })
         continue
       }
-      const host = await checkHostResolution(checked.hostname, this.lookup)
+      // 手动导入允许任意公开媒体主机；代理 fake-IP 仍代表公网目标，
+      // 与来源页面/媒体核验使用同一放行规则。
+      const host = await checkHostResolution(checked.hostname, this.lookup, {
+        allowBenchmark: true
+      })
       if (!host.ok) {
         result.rejected.push({ assetId: id, reason: host.reason })
         continue

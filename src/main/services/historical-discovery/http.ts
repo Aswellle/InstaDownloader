@@ -61,7 +61,11 @@ export function makeHttpText(lookup: LookupFn = defaultLookup): HttpTextFn {
     if (!checked.ok) {
       throw new HistoricalSourceError('HI_SOURCE_BLOCKED', `url_${checked.reason}`)
     }
-    const host = await checkHostResolution(checked.hostname, lookup)
+    // 历史来源只读取公开页面，不携带任何登录信息。Clash/TUN 等代理会把
+    // 公网域名解析成 198.18.0.0/15 的合成地址；它仍由代理转发到真实公网，
+    // 不是本机/内网地址，因此这里显式放行 benchmark 段，其余私网/环回/
+    // 链路本地地址仍由 checkHostResolution 拒绝。
+    const host = await checkHostResolution(checked.hostname, lookup, { allowBenchmark: true })
     if (!host.ok) {
       throw new HistoricalSourceError('HI_SOURCE_BLOCKED', host.reason)
     }
@@ -90,10 +94,9 @@ export function makeHttpText(lookup: LookupFn = defaultLookup): HttpTextFn {
       if (Number.isFinite(declared) && declared > maxBytes) {
         throw new HistoricalSourceError('HI_SOURCE_FAILED', 'response_too_large')
       }
-      const text = opts.method === 'HEAD' ? '' : await res.text()
-      if (text.length > maxBytes) {
-        throw new HistoricalSourceError('HI_SOURCE_FAILED', 'response_too_large')
-      }
+      // 不能先 res.text() 再检查长度：chunked 响应可以不带 Content-Length，
+      // 完整缓冲后才知道超限，恶意来源可用单个大响应耗尽内存。
+      const text = opts.method === 'HEAD' ? '' : await readTextCapped(res, maxBytes)
       return { status: res.status, headers, text }
     } catch (e) {
       if (e instanceof HistoricalSourceError) throw e
@@ -107,6 +110,40 @@ export function makeHttpText(lookup: LookupFn = defaultLookup): HttpTextFn {
       opts.signal?.removeEventListener('abort', onAbort)
     }
   }
+}
+
+/**
+ * 流式读取并限制响应体字节数；超过上限时取消流并抛稳定错误。
+ * 导出以便单测覆盖 chunked/无 Content-Length 的路径。
+ */
+export async function readTextCapped(res: Response, maxBytes: number): Promise<string> {
+  const body = res.body
+  if (!body) return ''
+  const reader = body.getReader()
+  const chunks: Uint8Array[] = []
+  let total = 0
+  try {
+    for (;;) {
+      const { done, value } = await reader.read()
+      if (done) break
+      if (!value) continue
+      total += value.byteLength
+      if (total > maxBytes) {
+        await reader.cancel().catch(() => {})
+        throw new HistoricalSourceError('HI_SOURCE_FAILED', 'response_too_large')
+      }
+      chunks.push(value)
+    }
+  } finally {
+    reader.releaseLock()
+  }
+  const merged = new Uint8Array(total)
+  let offset = 0
+  for (const chunk of chunks) {
+    merged.set(chunk, offset)
+    offset += chunk.byteLength
+  }
+  return new TextDecoder().decode(merged)
 }
 
 export const defaultHttpText: HttpTextFn = makeHttpText()

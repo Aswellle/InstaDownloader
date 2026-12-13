@@ -47,4 +47,49 @@ describe('ProvenanceService', () => {
       rmSync(root, { recursive: true, force: true })
     }
   })
+
+  it('并发 record 不会互相覆盖 manifest 条目', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'instadown-provenance-'))
+    try {
+      let data: string | null = null
+      const delay = (ms: number) => new Promise((r) => setTimeout(r, ms))
+      const svc = new ProvenanceService({
+        getDownloadDir: () => root,
+        now: () => 1000,
+        fs: {
+          readFile: async () => {
+            await delay(10)
+            return data
+          },
+          writeFile: async (_path, next) => {
+            await delay(10)
+            data = next
+          },
+          rename: async () => {},
+          mkdir: async () => {}
+        }
+      })
+      const base = {
+        candidateId: 'c1',
+        shortcode: 'AAA',
+        taskId: 't1',
+        filePath: join(root, 'alice', 'historical', '2020', 'images', 'a.jpg'),
+        fileSize: 10,
+        sha256: 'abc',
+        mimeType: 'image/jpeg',
+        rightsStatus: 'explicit_license',
+        rightsBasisUrl: 'https://example.org/license',
+        sourceIds: ['manual-import'],
+        evidenceIds: ['e1']
+      }
+      await Promise.all([
+        svc.record('alice', { ...base, assetId: 'a1' }),
+        svc.record('alice', { ...base, assetId: 'a2' })
+      ])
+      const manifest = JSON.parse(data!) as { entries: Array<{ assetId: string }> }
+      expect(manifest.entries.map((e) => e.assetId).sort()).toEqual(['a1', 'a2'])
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
+  })
 })

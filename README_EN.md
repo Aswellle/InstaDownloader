@@ -10,7 +10,7 @@
 
 [![Release](https://img.shields.io/badge/Release-v0.7.0-rose?logo=github)](../../releases)
 [![Downloads](https://img.shields.io/github/downloads/Aswellle/InstaDownloader/total?label=Downloads&color=0d9488&logo=github)](../../releases)
-[![CI](https://github.com/Aswellle/InstaDownloader/actions/workflows/ci.yml/badge.svg)](https://github.com/Aswellle/InstaDownloader/actions/workflows/ci.yml)
+[![CI](https://github.com/Aswellle/InstaDownloader/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Aswellle/InstaDownloader/actions/workflows/ci.yml)
 [![Platform](https://img.shields.io/badge/Platform-Windows%20%7C%20macOS%20%7C%20Linux-blue?logo=electron)](#download)
 [![License](https://img.shields.io/badge/License-MIT-8b5cf6)](LICENSE)
 [![PRs Welcome](https://img.shields.io/badge/PRs-welcome-ff69b4)](#contributing)

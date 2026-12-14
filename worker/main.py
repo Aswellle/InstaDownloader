@@ -89,7 +89,12 @@ def main() -> int:
             result = handle(method, params)
             _send({"id": rid, "ok": True, "result": result})
         except WorkerError as e:
-            _send({"id": rid, "ok": False, "error": {"code": e.code, "message": e.message}})
+            error = {"code": e.code, "message": e.message}
+            if e.retry_after_ms is not None:
+                error["retry_after_ms"] = e.retry_after_ms
+            if e.http_status is not None:
+                error["http_status"] = e.http_status
+            _send({"id": rid, "ok": False, "error": error})
         except Exception as e:  # noqa: BLE001 兜底：worker 不允许崩溃
             print(traceback.format_exc(), file=sys.stderr)
             _send({"id": rid, "ok": False, "error": {"code": "E_INTERNAL", "message": str(e)}})

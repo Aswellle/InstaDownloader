@@ -111,6 +111,13 @@ export type AppErrorCode =
   | 'E_IG_LOGIN_REQUIRED'
   | 'E_IG_PRIVATE'
   | 'E_IG_NOT_FOUND'
+  | 'E_IG_VISIBILITY_UNKNOWN'
+  | 'E_IG_REDIRECT_BLOCKED'
+  | 'E_RESPONSE_TOO_LARGE'
+  | 'E_REQUEST_BUDGET'
+  | 'E_REQUEST_DEADLINE'
+  | 'E_HTTP_ERROR'
+  | 'E_WORKER_BUSY'
   | 'E_WORKER_DOWN'
   | 'E_NETWORK'
   | 'E_DISK'
@@ -119,6 +126,8 @@ export type AppErrorCode =
 export interface AppError {
   code: AppErrorCode
   message: string
+  /** 429 等可恢复错误的等待建议（毫秒）；无建议时省略 */
+  retryAfterMs?: number
 }
 
 /** Python 运行环境状态（worker:python 通道；解析服务不可用时的指引依据） */

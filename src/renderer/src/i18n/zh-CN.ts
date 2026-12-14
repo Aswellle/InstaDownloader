@@ -103,6 +103,13 @@ export const zhCN = {
     E_IG_LOGIN_REQUIRED: '需要登录才能查看。点击下方按钮登录 Instagram；账号密码只会提交给 Instagram。',
     E_IG_PRIVATE: '这是一个私密账号，无法查看其中的内容。',
     E_IG_NOT_FOUND: '没有找到这条内容。帖子或用户可能不存在、改了名字，或者只对关注者可见。',
+    E_IG_VISIBILITY_UNKNOWN: '无法确认这个主页是否公开。为避免把私密内容当成公开内容，已停止操作，请稍后重试。',
+    E_IG_REDIRECT_BLOCKED: '链接跳转到了不受信任的位置，已阻止访问。',
+    E_RESPONSE_TOO_LARGE: '返回的内容异常大，已停止读取以保护应用。请稍后重试。',
+    E_REQUEST_BUDGET: '这次读取尝试了太多地址，已安全停止。请稍后重试。',
+    E_REQUEST_DEADLINE: '这次读取用时过长，已安全停止。请稍后重试。',
+    E_HTTP_ERROR: 'Instagram 返回了无法处理的响应，请稍后重试。',
+    E_WORKER_BUSY: '同时处理的请求太多，请等当前操作完成后再试。',
     E_WORKER_DOWN: '暂时无法读取链接，正在自动恢复。可以点击下方重试；正在下载的任务不受影响。',
     E_NETWORK: '网络不稳定，内容没有加载完整。请检查网络后重试；已经下载的文件不受影响。',
     E_DISK: '无法保存文件：请检查下载文件夹所在位置的空间和权限，或在设置中换一个文件夹。',
@@ -573,6 +580,7 @@ export const zhCN = {
       probable_official_post: '可能为官方原帖',
       fan_archive_reference: '粉丝存档线索',
       unverified_candidate: '未确认的线索',
+      conflicted: '来源作者存在冲突',
       rejected_mismatch: '明确不符'
     },
     detail: {

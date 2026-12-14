@@ -96,6 +96,13 @@ export const en = {
     E_IG_LOGIN_REQUIRED: 'You need to log in to view this. Click the button below to log in to Instagram; your login details go only to Instagram.',
     E_IG_PRIVATE: 'This is a private account, so its content cannot be viewed.',
     E_IG_NOT_FOUND: 'Nothing found here. The post or user may not exist, may have been renamed, or may only be visible to followers.',
+    E_IG_VISIBILITY_UNKNOWN: 'Could not confirm whether this profile is public. The app stopped rather than treat private content as public; try again later.',
+    E_IG_REDIRECT_BLOCKED: 'The link redirected to an untrusted location, so the request was blocked.',
+    E_RESPONSE_TOO_LARGE: 'The response was unexpectedly large, so the app stopped reading to protect itself. Try again later.',
+    E_REQUEST_BUDGET: 'This lookup tried too many addresses and stopped safely. Try again later.',
+    E_REQUEST_DEADLINE: 'This lookup took too long and stopped safely. Try again later.',
+    E_HTTP_ERROR: 'Instagram returned a response the app could not handle. Try again later.',
+    E_WORKER_BUSY: 'Too many requests are in progress. Wait for the current operation to finish and try again.',
     E_WORKER_DOWN: 'Links cannot be read right now, and the app is trying to recover. Try again below; downloads already in progress are not affected.',
     E_NETWORK: 'The network is unstable and the content did not load fully. Check your connection and try again; files already downloaded are not affected.',
     E_DISK: 'Could not save the file. Check the free space and permissions for the download folder, or choose another folder in Settings.',
@@ -557,6 +564,7 @@ export const en = {
       probable_official_post: 'Likely official post',
       fan_archive_reference: 'Fan archive record',
       unverified_candidate: 'Unconfirmed lead',
+      conflicted: 'Conflicting authors',
       rejected_mismatch: 'Mismatch'
     },
     detail: {

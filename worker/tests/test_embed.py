@@ -134,9 +134,23 @@ class TestMediaNodeNormalize(unittest.TestCase):
     def test_best_from_candidates(self):
         self.assertIsNone(_best_from_candidates([]))
         best = _best_from_candidates(
-            [{"url": "a", "width": 10}, {"url": "b", "width": 99}, {"no_url": True, "width": 500}]
+            [
+                {"url": "https://cdn.example/a.mp4", "width": 10},
+                {"url": "https://cdn.example/b.mp4", "width": 99},
+                {"no_url": True, "width": 500},
+            ]
         )
-        self.assertEqual(best["url"], "b")
+        self.assertEqual(best["url"], "https://cdn.example/b.mp4")
+
+    def test_video_without_real_video_url_is_skipped(self):
+        # 缩略图不是视频文件，不能伪装成视频下载地址。
+        node = {
+            "is_video": True,
+            "display_url": "https://cdn.example/thumb.jpg",
+            "video_resources": [],
+            "video_versions": [],
+        }
+        self.assertIsNone(_media_node_to_item(node))
 
 
 class TestParseCount(unittest.TestCase):

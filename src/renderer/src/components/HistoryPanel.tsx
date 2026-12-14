@@ -242,6 +242,7 @@ function HistoryItem({
   const inApp = canViewInApp(row.path)
   return (
     <div
+      data-testid="history-item"
       className="group flex cursor-pointer items-center gap-3 rounded-lg p-2 hover:bg-surface-hover"
       onClick={() => onOpen(row)}
       title={inApp ? t("history.viewInApp") : t("history.openExternal")}

@@ -70,23 +70,30 @@ export function MediaViewer({
   }, [item, goPrev, goNext, onDownload, hideDownload])
 
   return (
-    <Dialog open={!!item} onClose={onClose} wide bodyScroll={false}>
+    <Dialog
+      open={!!item}
+      onClose={onClose}
+      wide
+      bodyScroll={false}
+      panelClassName="h-[92vh] max-h-[92vh] w-[92vw] max-w-[1200px]"
+    >
       {item && (
         <motion.div
           key={item.id}
           initial={{ opacity: 0, scale: 0.98 }}
           animate={{ opacity: 1, scale: 1 }}
           transition={{ duration: 0.15 }}
-          className="flex flex-col"
+          className="flex min-h-0 flex-1 flex-col"
         >
           {/* 舞台：黑底只负责承载媒体，不响应点击关闭；与全站弹窗规则一致，
-              退出走右上角 × 或 Esc。高度钳制保证 pager + 页脚在 85vh 模态内
-              完整可见，不出滚动条。 */}
+              退出走右上角 × 或 Esc。弹窗面板高度固定（92vh），舞台作为
+              flex 子项获得确定高度 —— 图片的 max-h-full 才能按可用空间
+              等比收缩；此前舞台只有 max-height，竖图会溢出后被裁掉。 */}
           <div
             data-autofocus
+            data-testid="media-viewer-stage"
             tabIndex={-1}
             className="relative flex min-h-0 flex-1 items-center justify-center bg-black/80 p-2 focus:outline-none"
-            style={{ maxHeight: 'calc(85vh - 96px)' }}
           >
             <button
               type="button"
@@ -164,7 +171,7 @@ export function MediaViewer({
           {/* 计数条：图片正下方居中的紧凑胶囊 —— 位置紧贴内容（翻页时视线
               不用跳到页脚），样式与查看器的深色舞台一致 */}
           {items.length > 1 && (
-            <div className="flex items-center justify-center gap-3 bg-black/80 py-1.5">
+            <div className="flex shrink-0 items-center justify-center gap-3 bg-black/80 py-1.5">
               <button
                 onClick={goPrev}
                 disabled={index === 0}
@@ -173,7 +180,10 @@ export function MediaViewer({
               >
                 <ChevronLeft className="h-4 w-4" />
               </button>
-              <span className="min-w-12 text-center text-xs tabular-nums text-white/90">
+              <span
+                data-testid="media-viewer-counter"
+                className="min-w-12 text-center text-xs tabular-nums text-white/90"
+              >
                 {index + 1} / {items.length}
               </span>
               <button
@@ -189,7 +199,7 @@ export function MediaViewer({
 
           {/* 页脚：左侧元信息（类型/尺寸/时长/日期/快捷键），右侧主操作。
               单行布局固定，元素多时元信息侧内部横向滚动而非换行挤压按钮。 */}
-          <div className="flex items-center justify-between gap-3 border-t border-app px-5 py-3">
+          <div className="flex shrink-0 items-center justify-between gap-3 border-t border-app px-5 py-3">
             <div className="flex min-w-0 items-center gap-2 overflow-x-auto text-xs text-muted [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
               <Badge tone="neutral" className="shrink-0">{item.type === 'video' ? t('common.video') : t('common.image')}</Badge>
               {item.width && item.height && (

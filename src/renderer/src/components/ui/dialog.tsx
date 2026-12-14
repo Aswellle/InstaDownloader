@@ -11,7 +11,8 @@ export function Dialog({
   children,
   footer,
   wide = false,
-  bodyScroll = true
+  bodyScroll = true,
+  panelClassName
 }: {
   open: boolean
   onClose: () => void
@@ -23,6 +24,8 @@ export function Dialog({
   /** 内容区是否可滚动；媒体查看器等"自身已适配高度"的模态应关掉，
    *  否则右侧会出现一条几乎不动、令人困惑的滚动条 */
   bodyScroll?: boolean
+  /** 覆盖面板尺寸（媒体查看器需要比常规对话框更大的画布） */
+  panelClassName?: string
 }) {
   const { t } = useI18n()
   const dialogRef = useRef<HTMLDivElement>(null)
@@ -94,7 +97,8 @@ export function Dialog({
             aria-labelledby={title ? 'dialog-title' : undefined}
             className={cn(
               'flex max-h-[85vh] w-full flex-col overflow-hidden rounded-2xl border border-app bg-surface shadow-2xl',
-              wide ? 'max-w-3xl' : 'max-w-md'
+              wide ? 'max-w-3xl' : 'max-w-md',
+              panelClassName
             )}
           >
             {title && (
@@ -110,7 +114,16 @@ export function Dialog({
                 </button>
               </div>
             )}
-            <div className={cn('min-h-0 flex-1', bodyScroll ? 'overflow-y-auto' : 'overflow-hidden')}>{children}</div>
+            <div
+              className={cn(
+                'min-h-0 flex-1',
+                // 不滚动的内容（媒体查看器）用纵向 flex 传递确定高度，
+                // 让内部百分比尺寸有可解析的父高度。
+                bodyScroll ? 'overflow-y-auto' : 'flex flex-col overflow-hidden'
+              )}
+            >
+              {children}
+            </div>
             {footer && (
               <div className="flex shrink-0 justify-end border-t border-app px-5 py-3">
                 {footer}

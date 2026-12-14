@@ -1,6 +1,9 @@
+import { createServer } from 'node:http'
+import type { AddressInfo } from 'node:net'
 import { describe, expect, it } from 'vitest'
 import {
   MediaVerifier,
+  defaultMediaRequest,
   type MediaRequestFn,
   type MediaRequestOptions
 } from '../../../src/main/services/historical-discovery/media-verifier'
@@ -17,7 +20,12 @@ function verifier(
   request: MediaRequestFn,
   opts: { lookup?: LookupFn; maxBytes?: number } = {}
 ): MediaVerifier {
-  return new MediaVerifier({ request, lookup: opts.lookup ?? publicLookup, maxBytes: opts.maxBytes })
+  return new MediaVerifier({
+    request,
+    lookup: opts.lookup ?? publicLookup,
+    maxBytes: opts.maxBytes,
+    minIntervalMs: 0
+  })
 }
 
 function okResponse(headers: Record<string, string>): { status: number; headers: Record<string, string> } {
@@ -47,20 +55,64 @@ describe('MediaVerifier', () => {
 
   it('HEAD 405 时退回单字节 Range GET，并读取 content-range 总大小', async () => {
     const methods: string[] = []
+    const ranges: Array<string | undefined> = []
+    const readLimits: Array<number | undefined> = []
     const request: MediaRequestFn = async (_url, opts: MediaRequestOptions) => {
       methods.push(opts.method)
+      ranges.push(opts.headers.Range)
+      readLimits.push(opts.readLimitBytes)
       if (opts.method === 'HEAD') return { status: 405, headers: {} as Record<string, string> }
       return {
         status: 206,
-        headers: { 'content-type': 'video/mp4', 'content-range': 'bytes 0-0/5000' }
+        headers: { 'content-type': 'video/mp4', 'content-range': 'bytes 0-0/5000' },
+        bodyBytesRead: 1
       }
     }
     const r = await verifier(request).verify({
       url: 'https://cdn.example/v.mp4',
       allowedHosts: ['cdn.example']
     })
-    expect(r).toMatchObject({ ok: true, byteSize: 5000, mimeType: 'video/mp4' })
+    expect(r).toMatchObject({
+      ok: true,
+      byteSize: 5000,
+      mimeType: 'video/mp4',
+      finalUrl: 'https://cdn.example/v.mp4'
+    })
     expect(methods).toEqual(['HEAD', 'GET'])
+    expect(ranges).toEqual([undefined, 'bytes=0-0'])
+    expect(readLimits).toEqual([0, 1])
+  })
+
+  it('服务器忽略 Range 返回 200 时仍接受，但只消费极少量响应体', async () => {
+    let readLimit: number | undefined
+    const request: MediaRequestFn = async (_url, opts) => {
+      if (opts.method === 'HEAD') return { status: 501, headers: {} as Record<string, string> }
+      readLimit = opts.readLimitBytes
+      return {
+        status: 200,
+        headers: { 'content-type': 'image/jpeg', 'content-length': '900000' },
+        bodyBytesRead: 1
+      }
+    }
+    const r = await verifier(request).verify({
+      url: 'https://cdn.example/a.jpg',
+      allowedHosts: ['cdn.example']
+    })
+    expect(r).toMatchObject({ ok: true, byteSize: 900000 })
+    expect(readLimit).toBe(1)
+  })
+
+  it('206 缺少或错位的 Content-Range 不被当成完整文件', async () => {
+    const request: MediaRequestFn = async (_url, opts) => {
+      if (opts.method === 'HEAD') return { status: 405, headers: {} as Record<string, string> }
+      return {
+        status: 206,
+        headers: { 'content-type': 'image/jpeg', 'content-range': 'bytes 10-10/5000' }
+      }
+    }
+    await expect(
+      verifier(request).verify({ url: 'https://cdn.example/a.jpg', allowedHosts: ['cdn.example'] })
+    ).resolves.toMatchObject({ ok: false, reason: 'invalid_content_range' })
   })
 
   it('重定向逐跳校验：同 host 跟随，跨 host 拒绝', async () => {
@@ -81,6 +133,10 @@ describe('MediaVerifier', () => {
     })
     expect(same.ok).toBe(true)
     expect(same.ok && same.finalUrl).toBe('https://cdn.example/final.jpg')
+    expect(same.ok && same.redirectChain).toEqual([
+      'https://cdn.example/start.jpg',
+      'https://cdn.example/final.jpg'
+    ])
 
     seen.length = 0
     const cross: MediaRequestFn = async () => ({
@@ -137,6 +193,33 @@ describe('MediaVerifier', () => {
         allowedHosts: ['cdn.example']
       })
     ).resolves.toMatchObject({ ok: false, status: 'unavailable', reason: 'too_large' })
+  })
+
+  it('默认 transport 在服务器忽略 Range 时只消费极少量响应体', async () => {
+    const payload = Buffer.alloc(256 * 1024, 0x61)
+    const server = createServer((_req, res) => {
+      res.writeHead(200, {
+        'content-type': 'image/jpeg',
+        'content-length': String(payload.length)
+      })
+      res.end(payload)
+    })
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
+    const port = (server.address() as AddressInfo).port
+    try {
+      const res = await defaultMediaRequest(`http://127.0.0.1:${port}/a.jpg`, {
+        method: 'GET',
+        headers: { Range: 'bytes=0-0' },
+        timeoutMs: 2000,
+        maxBytes: 1024 * 1024,
+        readLimitBytes: 1
+      })
+      expect(res.status).toBe(200)
+      expect(res.bodyBytesRead).toBeGreaterThan(0)
+      expect(res.bodyBytesRead).toBeLessThan(payload.length)
+    } finally {
+      await new Promise<void>((resolve) => server.close(() => resolve()))
+    }
   })
 
   it('代理 fake-IP（198.18/15）按公网目标放行，真正的私网仍拒绝', async () => {

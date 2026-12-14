@@ -99,6 +99,20 @@ export function runHistoricalMigrations(db: DB): void {
     }
   }
   addColumn('historical_evidence', 'claimed_author', 'claimed_author TEXT')
+  addColumn('historical_discovery_runs', 'new_evidence_count', 'new_evidence_count INTEGER NOT NULL DEFAULT 0')
+  addColumn('historical_discovery_runs', 'linked_evidence_count', 'linked_evidence_count INTEGER NOT NULL DEFAULT 0')
+  addColumn('historical_assets', 'verified_url', 'verified_url TEXT')
+  addColumn('historical_assets', 'redirect_chain_json', 'redirect_chain_json TEXT')
+  addColumn('historical_assets', 'verified_at', 'verified_at INTEGER')
+
+  // 旧库的 evidence.run_id 是一次性的 Run 归属；新逻辑使用多对多关系。
+  // 回填幂等，重复打开不会重复插入。
+  db.exec(`
+    INSERT OR IGNORE INTO historical_run_evidence (run_id, evidence_id, linked_at)
+    SELECT run_id, id, created_at
+      FROM historical_evidence
+     WHERE run_id IS NOT NULL AND run_id <> ''
+  `)
 }
 
 export function runMigrations(db: DB): void {

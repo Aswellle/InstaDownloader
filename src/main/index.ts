@@ -112,7 +112,11 @@ async function bootstrap(): Promise<void> {
   const historical = new HistoricalDiscoveryService({
     repos: historicalRepos,
     registry: historicalRegistry,
-    mediaVerifier: new MediaVerifier(),
+    mediaVerifier: new MediaVerifier({
+      // 与来源适配器共享同一个 host 协调器：Wayback/Brave/目录站与
+      // 媒体核验不会在并发 Run 下同时突破 host 间隔。
+      coordinator: historicalRegistry.coordinator
+    }),
     tasks,
     getDownloadDir: () => settings.get().downloadDir
   })

@@ -24,6 +24,8 @@ export function runView(row: RunRow): HistoricalRunView {
     finishedAt: row.finished_at,
     sourceCount: row.source_count,
     candidateCount: row.candidate_count,
+    newEvidenceCount: row.new_evidence_count,
+    linkedEvidenceCount: row.linked_evidence_count,
     errorSummary: row.error_summary,
     createdAt: row.created_at
   }
@@ -91,7 +93,20 @@ export function assetView(row: AssetRow): HistoricalAssetView {
     rightsBasisUrl: row.rights_basis_url,
     localPath: row.local_path,
     sha256: row.sha256,
-    taskId: row.task_id
+    taskId: row.task_id,
+    verifiedUrl: row.verified_url,
+    redirectChain: parseChain(row.redirect_chain_json),
+    verifiedAt: row.verified_at
+  }
+}
+
+function parseChain(text: string | null): string[] {
+  if (!text) return []
+  try {
+    const value: unknown = JSON.parse(text)
+    return Array.isArray(value) ? value.filter((v): v is string => typeof v === 'string') : []
+  } catch {
+    return []
   }
 }
 

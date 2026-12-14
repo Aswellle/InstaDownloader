@@ -17,6 +17,8 @@ CREATE TABLE IF NOT EXISTS historical_discovery_runs (
   query_options_json TEXT NOT NULL DEFAULT '{}',
   source_count INTEGER NOT NULL DEFAULT 0,
   candidate_count INTEGER NOT NULL DEFAULT 0,
+  new_evidence_count INTEGER NOT NULL DEFAULT 0,
+  linked_evidence_count INTEGER NOT NULL DEFAULT 0,
   error_summary TEXT,
   created_at INTEGER NOT NULL
 );
@@ -89,8 +91,20 @@ CREATE TABLE IF NOT EXISTS historical_assets (
   local_path TEXT,
   sha256 TEXT,
   task_id TEXT,
+  verified_url TEXT,
+  redirect_chain_json TEXT,
+  verified_at INTEGER,
   created_at INTEGER NOT NULL,
   updated_at INTEGER NOT NULL
+);
+
+-- 跨 Run evidence 关联：一条全局幂等证据可被多个 Run 命中。
+-- historical_evidence.run_id 仅保留为旧库迁移来源，新的 Run 查询走本表。
+CREATE TABLE IF NOT EXISTS historical_run_evidence (
+  run_id TEXT NOT NULL,
+  evidence_id TEXT NOT NULL,
+  linked_at INTEGER NOT NULL,
+  PRIMARY KEY (run_id, evidence_id)
 );
 
 CREATE TABLE IF NOT EXISTS historical_download_links (
@@ -116,6 +130,8 @@ CREATE UNIQUE INDEX IF NOT EXISTS idx_hist_evidence_unique
   WHERE source_record_key IS NOT NULL AND source_record_key <> '';
 CREATE INDEX IF NOT EXISTS idx_hist_evidence_run ON historical_evidence(run_id);
 CREATE INDEX IF NOT EXISTS idx_hist_evidence_candidate ON historical_evidence(candidate_id, observed_at);
+CREATE INDEX IF NOT EXISTS idx_hist_run_evidence_evidence
+  ON historical_run_evidence(evidence_id);
 
 CREATE UNIQUE INDEX IF NOT EXISTS idx_hist_asset_unique
   ON historical_assets(candidate_id, evidence_id, media_index);

@@ -14,7 +14,10 @@ import { normalizeUsername } from './url-normalizer'
  * - 搜索摘要、网页快照、粉丝档案的同类声明 → probable（二手证据）。
  * - 多个独立来源但都无作者字段 → probable（支持但没有直接 owner 证据）。
  * - 粉丝档案线索 → fan_archive_reference，单独分组。
- * - 只有明确指向其他作者的记录 → rejected_mismatch。
+ * - 同一候选同时出现“目标作者”与“其他作者”的明确声明 → conflicted；
+ *   无作者来源的数量不能掩盖这一冲突。
+ * - 只有明确指向其他作者的记录 → rejected_mismatch，即使同时存在
+ *   无作者来源也不降级为 unverified。
  *
  * 禁止用 caption / snippet 文本推断归属：本函数只读取结构化作者字段。
  */
@@ -42,17 +45,13 @@ export function verifyIdentity(
   let probable = false
   let fan = false
   let mismatch = false
-  let authorless = false
   const sources = new Set<string>()
 
   for (const e of evidence) {
     sources.add(e.sourceId)
     if (e.evidenceType === 'fan_archive') fan = true
     const author = normalizeUsername(e.claimedAuthor ?? '')
-    if (!author) {
-      authorless = true
-      continue
-    }
+    if (!author) continue
     if (targetSet.has(author)) {
       if (STRUCTURED.has(e.evidenceType)) verified = true
       else probable = true
@@ -62,13 +61,15 @@ export function verifyIdentity(
     }
   }
 
+  // 明确冲突优先：目标作者与其他作者的声明同时存在时，不能用
+  // “无作者来源更多”或“结构化来源更强”把冲突掩盖掉。
+  if ((verified || probable) && mismatch) return 'conflicted'
   if (verified) return 'verified_official_post'
   if (probable) return 'probable_official_post'
   if (fan) return 'fan_archive_reference'
   if (evidence.length === 0) return 'unverified_candidate'
-  // 有明确的其他作者声明时，不能用“来源数量”升级为 probable：
-  // 无作者的来源不构成支持；只有全部声明都落在其他作者才判 rejected。
-  if (mismatch) return authorless ? 'unverified_candidate' : 'rejected_mismatch'
+  // 明确的他人作者声明是强否定；无作者来源不能把它降级为 unverified。
+  if (mismatch) return 'rejected_mismatch'
   if (sources.size >= 2) return 'probable_official_post'
   return 'unverified_candidate'
 }

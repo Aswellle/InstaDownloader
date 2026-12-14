@@ -1,6 +1,7 @@
 import { HISTORICAL_LIMITS, type HistoricalDiscoveryRecord } from '@shared/historical'
 import { HistoricalSourceError, isHistoricalSourceError } from '../errors'
-import { HttpStatusError, defaultHttpText, parseRetryAfter, politeDelay, type HttpTextFn } from '../http'
+import { HttpStatusError, defaultHttpText, parseRetryAfter, type HttpTextFn } from '../http'
+import { HostRequestCoordinator } from '../host-coordinator'
 import {
   extractInstagramPostUrlsFromHtml,
   normalizeInstagramPostUrl
@@ -60,7 +61,7 @@ export class WaybackAdapter implements HistoricalSourceAdapter {
   private readonly now: () => number
   private readonly minIntervalMs: number
   private readonly maxSnapshots: number
-  private lastRequestAt = 0
+  private readonly coordinator: HostRequestCoordinator
 
   constructor(
     opts: {
@@ -68,12 +69,16 @@ export class WaybackAdapter implements HistoricalSourceAdapter {
       now?: () => number
       minIntervalMs?: number
       maxSnapshots?: number
+      coordinator?: HostRequestCoordinator
     } = {}
   ) {
     this.http = opts.http ?? defaultHttpText
     this.now = opts.now ?? Date.now
     this.minIntervalMs = opts.minIntervalMs ?? 1100
     this.maxSnapshots = opts.maxSnapshots ?? HISTORICAL_LIMITS.maxWaybackSnapshots
+    this.coordinator =
+      opts.coordinator ??
+      new HostRequestCoordinator({ now: this.now, minIntervalMs: this.minIntervalMs })
   }
 
   getCapabilities(): HistoricalSourceCapabilities {
@@ -111,19 +116,24 @@ export class WaybackAdapter implements HistoricalSourceAdapter {
     cdxUrl.searchParams.set('collapse', 'urlkey')
     cdxUrl.searchParams.set('limit', '200')
 
-    await this.wait(context.signal)
     let res
     try {
-      res = await this.http(cdxUrl.toString(), {
-        signal: context.signal,
-        allowedHosts: [HOST],
-        maxBytes: 1024 * 1024,
-        headers: { Accept: 'application/json' }
-      })
+      res = await this.coordinator.run(
+        HOST,
+        () =>
+          this.http(cdxUrl.toString(), {
+            signal: context.signal,
+            allowedHosts: [HOST],
+            maxBytes: 1024 * 1024,
+            headers: { Accept: 'application/json' }
+          }),
+        { signal: context.signal, minIntervalMs: this.minIntervalMs }
+      )
     } catch (e) {
       throw mapHttpError(e)
     }
     if (res.status === 429) {
+      this.coordinator.noteRateLimited(HOST, parseRetryAfter(res.headers['retry-after'] ?? null))
       throw new HistoricalSourceError('HI_SOURCE_RATE_LIMITED', 'rate_limited')
     }
     if (res.status < 200 || res.status >= 300) {
@@ -182,17 +192,25 @@ export class WaybackAdapter implements HistoricalSourceAdapter {
     for (const snap of snapshots.slice(0, this.maxSnapshots)) {
       if (context.signal?.aborted) throw new HistoricalSourceError('HI_CANCELED', 'canceled')
       const replay = `https://${HOST}/web/${snap.timestamp}id_/${snap.original}`
-      await this.wait(context.signal)
       let page
       try {
-        page = await this.http(replay, {
-          signal: context.signal,
-          allowedHosts: [HOST],
-          maxBytes: 2 * 1024 * 1024,
-          headers: { Accept: 'text/html' }
-        })
+        page = await this.coordinator.run(
+          HOST,
+          () =>
+            this.http(replay, {
+              signal: context.signal,
+              allowedHosts: [HOST],
+              maxBytes: 2 * 1024 * 1024,
+              headers: { Accept: 'text/html' }
+            }),
+          { signal: context.signal, minIntervalMs: this.minIntervalMs }
+        )
       } catch {
         continue // 单个快照失败不影响其余来源结果
+      }
+      if (page.status === 429) {
+        this.coordinator.noteRateLimited(HOST, parseRetryAfter(page.headers['retry-after'] ?? null))
+        throw new HistoricalSourceError('HI_SOURCE_RATE_LIMITED', 'rate_limited')
       }
       if (page.status !== 200 || !page.text) continue
       for (const canonical of extractInstagramPostUrlsFromHtml(page.text)) {
@@ -240,11 +258,5 @@ export class WaybackAdapter implements HistoricalSourceAdapter {
         via: viaProfileSnapshot ? 'profile_snapshot' : 'cdx'
       }
     }
-  }
-
-  private async wait(signal?: AbortSignal): Promise<void> {
-    const gap = this.minIntervalMs - (this.now() - this.lastRequestAt)
-    if (gap > 0) await politeDelay(gap, signal)
-    this.lastRequestAt = this.now()
   }
 }

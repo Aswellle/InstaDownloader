@@ -58,12 +58,15 @@ import { buildRunExport, toCsv } from './export-service'
 const PENDING_TTL_MS = 10 * 60 * 1000
 const MAX_PENDING = 20
 const INSPECT_LIMIT = 20
+/** 核验结果只在一段时间内可信；过期后要求重新核验，避免用失效 CDN URL 入队。 */
+const VERIFIED_URL_TTL_MS = 24 * 60 * 60 * 1000
 
 const IDENTITY_STATUSES: readonly HistoricalIdentityStatus[] = [
   'verified_official_post',
   'probable_official_post',
   'fan_archive_reference',
   'unverified_candidate',
+  'conflicted',
   'rejected_mismatch'
 ]
 
@@ -234,6 +237,8 @@ export class HistoricalDiscoveryService {
         status,
         finished_at: this.now(),
         source_count: result.succeeded.length + result.failed.length,
+        new_evidence_count: result.evidenceAdded,
+        linked_evidence_count: result.evidenceLinked,
         error_summary: summary
       })
       repos.updateRunCandidateCount(runId)
@@ -305,10 +310,19 @@ export class HistoricalDiscoveryService {
           repos.updateAsset(asset.id, {
             asset_status: 'public_copy_available',
             mime_type: outcome.mimeType ?? asset.mime_type,
-            byte_size: outcome.byteSize ?? asset.byte_size
+            byte_size: outcome.byteSize ?? asset.byte_size,
+            // 保留核验后的最终 URL 与逐跳链路；enqueue 使用它而不是原始 URL。
+            verified_url: outcome.finalUrl,
+            redirect_chain_json: JSON.stringify(outcome.redirectChain),
+            verified_at: this.now()
           })
         } else {
-          repos.updateAsset(asset.id, { asset_status: outcome.status })
+          repos.updateAsset(asset.id, {
+            asset_status: outcome.status,
+            verified_url: null,
+            redirect_chain_json: null,
+            verified_at: null
+          })
         }
       } catch {
         repos.updateAsset(asset.id, { asset_status: 'unavailable' })
@@ -487,16 +501,22 @@ export class HistoricalDiscoveryService {
       }
     })
     try {
-      mergeDiscoveryRecords(
-        { repos, target: pending.target, runId: run.id },
-        pending.records
-      )
-      repos.updateRunCandidateCount(run.id)
-      repos.updateRun(run.id, {
-        status: 'COMPLETED',
-        finished_at: this.now(),
-        source_count: 1,
-        error_summary: null
+      // 外层事务包住 merge、候选计数与 Run 终态：任一步失败都整体回滚，
+      // 不会出现 Run 标记失败但候选/证据已经写进去的半套结果。
+      repos.transaction(() => {
+        const merge = mergeDiscoveryRecords(
+          { repos, target: pending.target, runId: run.id },
+          pending.records
+        )
+        repos.updateRunCandidateCount(run.id)
+        repos.updateRun(run.id, {
+          status: 'COMPLETED',
+          finished_at: this.now(),
+          source_count: 1,
+          new_evidence_count: merge.evidenceAdded,
+          linked_evidence_count: merge.evidenceLinked,
+          error_summary: null
+        })
       })
     } catch {
       repos.updateRun(run.id, {
@@ -552,6 +572,15 @@ export class HistoricalDiscoveryService {
         result.rejected.push({ assetId: id, reason: 'HI_ASSET_NOT_DOWNLOADABLE' })
         continue
       }
+      const now = this.now()
+      if (
+        asset.verified_url &&
+        (asset.verified_at == null || now - asset.verified_at > VERIFIED_URL_TTL_MS)
+      ) {
+        result.rejected.push({ assetId: id, reason: 'verification_stale' })
+        continue
+      }
+      const downloadUrl = asset.verified_url ?? asset.public_asset_url
       const candidate = repos.getCandidate(asset.candidate_id)
       if (!candidate) {
         result.rejected.push({ assetId: id, reason: 'HI_ASSET_NOT_DOWNLOADABLE' })
@@ -567,7 +596,7 @@ export class HistoricalDiscoveryService {
       const sourceId = evidence?.source_id ?? ''
       const adapter = this.deps.registry.getAdapter(sourceId)
       const allowAnyHost = sourceId === 'manual-import'
-      const checked = checkPublicUrl(asset.public_asset_url, {
+      const checked = checkPublicUrl(downloadUrl, {
         allowedHosts: adapter ? [...adapter.allowedHosts] : [],
         allowAnyHost
       })
@@ -595,7 +624,7 @@ export class HistoricalDiscoveryService {
           publishedAt: candidate.published_at,
           mediaIndex: asset.media_index,
           type,
-          url: asset.public_asset_url,
+          url: downloadUrl,
           mimeType: asset.mime_type
         })
       } catch {
@@ -607,16 +636,21 @@ export class HistoricalDiscoveryService {
         const [task] = this.deps.tasks.enqueue([
           {
             mediaId: asset.id,
-            url: asset.public_asset_url,
+            url: downloadUrl,
             author: username,
             type,
             shortcode: candidate.shortcode ?? 'historical',
             indexNo: asset.media_index + 1,
             takenAt: candidate.published_at,
             destPath,
-            // 历史来源不伪造 Instagram Referer；重定向仅允许同一 host
+            // 历史来源不伪造 Instagram Referer；只允许核验链上出现过的 host。
             headers: {},
-            redirectAllowlist: [checked.hostname]
+            redirectAllowlist: redirectHostsForAsset(
+              asset,
+              checked.hostname,
+              adapter ? [...adapter.allowedHosts] : [],
+              allowAnyHost
+            )
           }
         ])
         if (!task) {
@@ -754,6 +788,33 @@ export class HistoricalDiscoveryService {
 function usernameFromTargetKey(targetKey: string): string {
   const raw = targetKey.startsWith('ig:') ? targetKey.slice(3) : targetKey
   return normalizeUsername(raw) ?? 'unknown'
+}
+
+/**
+ * 下载重定向白名单：最终核验 host + 核验时实际经过的 host。
+ * 链上每个 URL 都重新做协议/host/端口/字面量校验，避免数据库被篡改后
+ * 把任意域带进下载白名单。
+ */
+function redirectHostsForAsset(
+  asset: AssetRow,
+  finalHost: string,
+  allowedHosts: readonly string[],
+  allowAnyHost: boolean
+): string[] {
+  const hosts = new Set<string>([finalHost])
+  if (!asset.redirect_chain_json) return [...hosts]
+  try {
+    const chain: unknown = JSON.parse(asset.redirect_chain_json)
+    if (!Array.isArray(chain)) return [...hosts]
+    for (const raw of chain) {
+      if (typeof raw !== 'string') continue
+      const checked = checkPublicUrl(raw, { allowedHosts, allowAnyHost })
+      if (checked.ok) hosts.add(checked.hostname)
+    }
+  } catch {
+    /* 损坏的链只保留最终 host */
+  }
+  return [...hosts]
 }
 
 function resolveMediaType(asset: AssetRow): 'image' | 'video' | null {

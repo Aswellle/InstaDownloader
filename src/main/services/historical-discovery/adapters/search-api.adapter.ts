@@ -1,13 +1,8 @@
 import { createHash } from 'node:crypto'
 import { HISTORICAL_LIMITS, type HistoricalDiscoveryRecord } from '@shared/historical'
 import { HistoricalSourceError, isHistoricalSourceError } from '../errors'
-import {
-  HttpStatusError,
-  defaultHttpText,
-  parseRetryAfter,
-  politeDelay,
-  type HttpTextFn
-} from '../http'
+import { HttpStatusError, defaultHttpText, parseRetryAfter, type HttpTextFn } from '../http'
+import { HostRequestCoordinator } from '../host-coordinator'
 import { normalizeInstagramPostUrl } from '../url-normalizer'
 import type {
   AdapterStatus,
@@ -81,7 +76,7 @@ export class BraveSearchAdapter implements HistoricalSourceAdapter {
   private readonly request: JsonRequestFn
   private readonly now: () => number
   private readonly minIntervalMs: number
-  private lastRequestAt = 0
+  private readonly coordinator: HostRequestCoordinator
 
   constructor(
     private readonly opts: {
@@ -90,11 +85,15 @@ export class BraveSearchAdapter implements HistoricalSourceAdapter {
       request?: JsonRequestFn
       now?: () => number
       minIntervalMs?: number
+      coordinator?: HostRequestCoordinator
     }
   ) {
     this.request = opts.request ?? makeBraveJsonRequest(opts.http ?? defaultHttpText)
     this.now = opts.now ?? Date.now
     this.minIntervalMs = opts.minIntervalMs ?? 1100
+    this.coordinator =
+      opts.coordinator ??
+      new HostRequestCoordinator({ now: this.now, minIntervalMs: this.minIntervalMs })
   }
 
   getCapabilities(): HistoricalSourceCapabilities {
@@ -129,15 +128,22 @@ export class BraveSearchAdapter implements HistoricalSourceAdapter {
 
     for (const query of this.queries(context)) {
       if (context.signal?.aborted) throw new HistoricalSourceError('HI_CANCELED', 'canceled')
-      await this.wait(context.signal)
       let data: unknown
       try {
-        data = await this.request(
-          this.endpoint(query),
-          { Accept: 'application/json', 'X-Subscription-Token': key },
-          context.signal
+        data = await this.coordinator.run(
+          HOST,
+          () =>
+            this.request(
+              this.endpoint(query),
+              { Accept: 'application/json', 'X-Subscription-Token': key },
+              context.signal
+            ),
+          { signal: context.signal, minIntervalMs: this.minIntervalMs }
         )
       } catch (e) {
+        if (e instanceof HttpStatusError && e.status === 429) {
+          this.coordinator.noteRateLimited(HOST, e.retryAfterMs)
+        }
         throw mapBraveError(e)
       }
 
@@ -197,12 +203,6 @@ export class BraveSearchAdapter implements HistoricalSourceAdapter {
     u.searchParams.set('count', String(HISTORICAL_LIMITS.maxSearchResultsPerQuery))
     u.searchParams.set('safesearch', 'moderate')
     return u.toString()
-  }
-
-  private async wait(signal?: AbortSignal): Promise<void> {
-    const gap = this.minIntervalMs - (this.now() - this.lastRequestAt)
-    if (gap > 0) await politeDelay(gap, signal)
-    this.lastRequestAt = this.now()
   }
 }
 

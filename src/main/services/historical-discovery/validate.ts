@@ -18,6 +18,7 @@ const IDENTITY: readonly HistoricalIdentityStatus[] = [
   'probable_official_post',
   'fan_archive_reference',
   'unverified_candidate',
+  'conflicted',
   'rejected_mismatch'
 ]
 

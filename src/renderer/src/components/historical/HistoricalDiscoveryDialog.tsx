@@ -353,7 +353,8 @@ export function HistoricalDiscoveryDialog({
       review: candidates.filter(
         (c) =>
           c.identityStatus === 'probable_official_post' ||
-          c.identityStatus === 'unverified_candidate'
+          c.identityStatus === 'unverified_candidate' ||
+          c.identityStatus === 'conflicted'
       ).length,
       saveable: candidates.reduce((n, c) => n + c.downloadableAssetCount, 0)
     }),

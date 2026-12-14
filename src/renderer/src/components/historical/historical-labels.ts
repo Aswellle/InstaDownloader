@@ -53,6 +53,7 @@ export const IDENTITY_KEY: Record<HistoricalIdentityStatus, MessageKey> = {
   probable_official_post: 'historical.identity.probable_official_post',
   fan_archive_reference: 'historical.identity.fan_archive_reference',
   unverified_candidate: 'historical.identity.unverified_candidate',
+  conflicted: 'historical.identity.conflicted',
   rejected_mismatch: 'historical.identity.rejected_mismatch'
 }
 
@@ -61,6 +62,7 @@ export const IDENTITY_TONE: Record<HistoricalIdentityStatus, BadgeTone> = {
   probable_official_post: 'downloading',
   fan_archive_reference: 'paused',
   unverified_candidate: 'waiting',
+  conflicted: 'paused',
   rejected_mismatch: 'failed'
 }
 

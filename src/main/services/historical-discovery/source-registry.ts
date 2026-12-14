@@ -1,6 +1,7 @@
 import type { HistoricalSourceView } from '@shared/historical'
 import type { HistoricalRepos } from '../../db/historical-repos'
 import type { HttpTextFn } from './http'
+import { HostRequestCoordinator } from './host-coordinator'
 import { BraveSearchAdapter } from './adapters/search-api.adapter'
 import { PublicDirectoryAdapter, type DirectorySitePolicy } from './adapters/public-directory.adapter'
 import { WaybackAdapter } from './adapters/wayback.adapter'
@@ -29,6 +30,7 @@ export interface SourceRegistryOptions {
   now?: () => number
   minIntervalMs?: number
   directoryPolicies?: readonly DirectorySitePolicy[]
+  coordinator?: HostRequestCoordinator
 }
 
 export class HistoricalSourceRegistry {
@@ -36,24 +38,34 @@ export class HistoricalSourceRegistry {
   private readonly brave: BraveSearchAdapter
   private readonly directory: PublicDirectoryAdapter
   private readonly wayback: WaybackAdapter
+  readonly coordinator: HostRequestCoordinator
 
   constructor(opts: SourceRegistryOptions) {
+    this.coordinator =
+      opts.coordinator ??
+      new HostRequestCoordinator({
+        now: opts.now,
+        minIntervalMs: opts.minIntervalMs ?? 1100
+      })
     this.brave = new BraveSearchAdapter({
       apiKey: opts.searchApiKey,
       http: opts.http,
       now: opts.now,
-      minIntervalMs: opts.minIntervalMs
+      minIntervalMs: opts.minIntervalMs,
+      coordinator: this.coordinator
     })
     this.directory = new PublicDirectoryAdapter({
       policies: opts.directoryPolicies,
       http: opts.http,
       now: opts.now,
-      minIntervalMs: opts.minIntervalMs
+      minIntervalMs: opts.minIntervalMs,
+      coordinator: this.coordinator
     })
     this.wayback = new WaybackAdapter({
       http: opts.http,
       now: opts.now,
-      minIntervalMs: opts.minIntervalMs
+      minIntervalMs: opts.minIntervalMs,
+      coordinator: this.coordinator
     })
     for (const a of [this.brave, this.directory, this.wayback]) {
       this.adapters.set(a.id, a)

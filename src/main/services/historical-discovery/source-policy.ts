@@ -175,8 +175,14 @@ export interface HostCheckOptions {
 
 /**
  * 解析 hostname 并拒绝任何私网地址（全部解析结果都必须是公网）。
- * 注意：DNS 在真正建立连接时会被再次解析，本检查不能替代传输层的
- * 重定向白名单；两者同时存在。
+ *
+ * 安全边界说明（TOCTOU）：当前运行时使用 fetch / Electron net，未提供
+ * “把本次请求固定到已解析 IP 且保留 TLS SNI/证书校验”的稳定接口。
+ * 因此这里做的是请求前 DNS 检查；真正建立连接时系统会再次解析，理论上
+ * 存在 DNS rebinding 窗口。现有缓解是：仅 HTTPS、hostname 精确 allowlist、
+ * 拒绝 IP 字面量与 userinfo、每次重定向逐跳重新校验、下载层 host allowlist。
+ * 在不能安全 pin IP 的运行时里，不声称该窗口已被完全消除；手动导入也
+ * 因此继续强制公网 HTTPS URL。
  */
 export async function checkHostResolution(
   hostname: string,

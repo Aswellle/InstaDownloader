@@ -18,6 +18,8 @@ export interface OrchestratorFailure {
 export interface OrchestratorResult {
   succeeded: string[]
   failed: OrchestratorFailure[]
+  evidenceAdded: number
+  evidenceLinked: number
 }
 
 export class DiscoveryOrchestrator {
@@ -39,6 +41,8 @@ export class DiscoveryOrchestrator {
     const succeeded: string[] = []
     const failed: OrchestratorFailure[] = []
     const seen = new Set<string>()
+    let evidenceAdded = 0
+    let evidenceLinked = 0
 
     for (const id of context.sources) {
       if (seen.has(id)) continue
@@ -68,10 +72,12 @@ export class DiscoveryOrchestrator {
           signal: context.signal
         })
         if (context.signal?.aborted) break
-        mergeDiscoveryRecords(
+        const merge = mergeDiscoveryRecords(
           { repos: this.deps.repos, target: context.target, runId: context.runId },
           records
         )
+        evidenceAdded += merge.evidenceAdded
+        evidenceLinked += merge.evidenceLinked
         succeeded.push(id)
       } catch (e) {
         if (context.signal?.aborted) break
@@ -82,6 +88,6 @@ export class DiscoveryOrchestrator {
       }
     }
 
-    return { succeeded, failed }
+    return { succeeded, failed, evidenceAdded, evidenceLinked }
   }
 }

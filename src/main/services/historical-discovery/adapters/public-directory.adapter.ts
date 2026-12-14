@@ -1,7 +1,8 @@
 import { createHash } from 'node:crypto'
 import { HISTORICAL_LIMITS, type HistoricalDiscoveryRecord } from '@shared/historical'
 import { HistoricalSourceError, isHistoricalSourceError } from '../errors'
-import { HttpStatusError, defaultHttpText, politeDelay, type HttpTextFn } from '../http'
+import { HttpStatusError, defaultHttpText, parseRetryAfter, type HttpTextFn } from '../http'
+import { HostRequestCoordinator } from '../host-coordinator'
 import { checkPublicUrl } from '../source-policy'
 import { extractInstagramPostUrlsFromHtml, normalizeInstagramPostUrl } from '../url-normalizer'
 import type {
@@ -177,8 +178,8 @@ export class PublicDirectoryAdapter implements HistoricalSourceAdapter {
   private readonly http: HttpTextFn
   private readonly now: () => number
   private readonly minIntervalMs: number
+  private readonly coordinator: HostRequestCoordinator
   private readonly robotsCache = new Map<string, RobotsRules | null>()
-  private lastRequestAt = 0
 
   constructor(
     opts: {
@@ -186,12 +187,16 @@ export class PublicDirectoryAdapter implements HistoricalSourceAdapter {
       http?: HttpTextFn
       now?: () => number
       minIntervalMs?: number
+      coordinator?: HostRequestCoordinator
     } = {}
   ) {
     this.policies = opts.policies ?? DEFAULT_DIRECTORY_POLICIES
     this.http = opts.http ?? defaultHttpText
     this.now = opts.now ?? Date.now
     this.minIntervalMs = opts.minIntervalMs ?? 1100
+    this.coordinator =
+      opts.coordinator ??
+      new HostRequestCoordinator({ now: this.now, minIntervalMs: this.minIntervalMs })
     this.allowedHosts = this.policies.map((p) => normalizeHost(p.host))
   }
 
@@ -243,19 +248,24 @@ export class PublicDirectoryAdapter implements HistoricalSourceAdapter {
       throw new HistoricalSourceError('HI_SOURCE_BLOCKED', 'robots_disallow')
     }
 
-    await this.wait(context.signal)
     let res
     try {
-      res = await this.http(checked.url.toString(), {
-        signal: context.signal,
-        allowedHosts: [host],
-        maxBytes: 2 * 1024 * 1024,
-        headers: { Accept: 'text/html' }
-      })
+      res = await this.coordinator.run(
+        host,
+        () =>
+          this.http(checked.url.toString(), {
+            signal: context.signal,
+            allowedHosts: [host],
+            maxBytes: 2 * 1024 * 1024,
+            headers: { Accept: 'text/html' }
+          }),
+        { signal: context.signal, minIntervalMs: this.minIntervalMs }
+      )
     } catch (e) {
       throw mapError(e)
     }
     if (res.status === 429) {
+      this.coordinator.noteRateLimited(host, parseRetryAfter(res.headers['retry-after'] ?? null))
       throw new HistoricalSourceError('HI_SOURCE_RATE_LIMITED', 'rate_limited')
     }
     if (res.status < 200 || res.status >= 300) {
@@ -297,21 +307,29 @@ export class PublicDirectoryAdapter implements HistoricalSourceAdapter {
   private async robotsFor(host: string, signal?: AbortSignal): Promise<RobotsRules | null> {
     if (this.robotsCache.has(host)) return this.robotsCache.get(host) ?? null
     const url = `https://${host}/robots.txt`
-    await this.wait(signal)
     let res
     try {
-      res = await this.http(url, {
-        signal,
-        allowedHosts: [host],
-        maxBytes: 128 * 1024,
-        headers: { Accept: 'text/plain' }
-      })
+      res = await this.coordinator.run(
+        host,
+        () =>
+          this.http(url, {
+            signal,
+            allowedHosts: [host],
+            maxBytes: 128 * 1024,
+            headers: { Accept: 'text/plain' }
+          }),
+        { signal, minIntervalMs: this.minIntervalMs }
+      )
     } catch (e) {
       throw new HistoricalSourceError('HI_SOURCE_BLOCKED', 'robots_unavailable')
     }
     if (res.status === 404) {
       this.robotsCache.set(host, null)
       return null
+    }
+    if (res.status === 429) {
+      this.coordinator.noteRateLimited(host, parseRetryAfter(res.headers['retry-after'] ?? null))
+      throw new HistoricalSourceError('HI_SOURCE_RATE_LIMITED', 'rate_limited')
     }
     if (res.status === 401 || res.status === 403) {
       throw new HistoricalSourceError('HI_SOURCE_BLOCKED', 'robots_restricted')
@@ -322,11 +340,5 @@ export class PublicDirectoryAdapter implements HistoricalSourceAdapter {
     const rules = parseRobotsTxt(res.text)
     this.robotsCache.set(host, rules)
     return rules
-  }
-
-  private async wait(signal?: AbortSignal): Promise<void> {
-    const gap = this.minIntervalMs - (this.now() - this.lastRequestAt)
-    if (gap > 0) await politeDelay(gap, signal)
-    this.lastRequestAt = this.now()
   }
 }

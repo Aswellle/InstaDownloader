@@ -101,6 +101,82 @@ describe('mergeDiscoveryRecords', () => {
     db.close()
   })
 
+  it('同一证据跨 Run 命中时链接到两个 Run，不重复插入证据', () => {
+    const db = openDatabase(':memory:')
+    const repos = new HistoricalRepos(db)
+    const run1 = repos.createRun({ targetKey: target.targetKey, username: target.username })
+    const run2 = repos.createRun({ targetKey: target.targetKey, username: target.username })
+    const records = [record({ sourceRecordKey: 'import:shared' })]
+
+    const first = mergeDiscoveryRecords({ repos, target, runId: run1.id }, records)
+    expect(first.evidenceAdded).toBe(1)
+    expect(first.evidenceLinked).toBe(0)
+    const second = mergeDiscoveryRecords({ repos, target, runId: run2.id }, records)
+    expect(second.evidenceAdded).toBe(0)
+    expect(second.evidenceLinked).toBe(1)
+
+    const candidate = repos.findCandidate(target.targetKey, 'AAA', null)!
+    expect(repos.listEvidence(candidate.id)).toHaveLength(1)
+    expect(repos.listCandidates({ targetKey: target.targetKey, runId: run1.id }).total).toBe(1)
+    expect(repos.listCandidates({ targetKey: target.targetKey, runId: run2.id }).total).toBe(1)
+    expect(repos.updateRunCandidateCount(run1.id)).toBe(1)
+    expect(repos.updateRunCandidateCount(run2.id)).toBe(1)
+    db.close()
+  })
+
+  it('merge 中途异常时整个批次回滚，不留下半套候选/证据/资产', () => {
+    const db = openDatabase(':memory:')
+    const repos = new HistoricalRepos(db)
+    const run = repos.createRun({ targetKey: target.targetKey, username: target.username })
+    const original = repos.upsertAsset.bind(repos)
+    let calls = 0
+    ;(repos as unknown as { upsertAsset: typeof repos.upsertAsset }).upsertAsset = (input) => {
+      calls++
+      if (calls === 2) throw new Error('fixture failure')
+      return original(input)
+    }
+
+    const records = [
+      record({
+        sourceRecordKey: 'r:1',
+        mediaHints: [
+          {
+            mediaIndex: 0,
+            mediaType: 'image',
+            publicAssetUrl: 'https://cdn.example/a.jpg',
+            sourcePageUrl: 'https://example.org/a',
+            sourcePermission: 'allowed_public_metadata'
+          }
+        ]
+      }),
+      record({
+        sourceRecordKey: 'r:2',
+        shortcode: 'BBB',
+        mediaHints: [
+          {
+            mediaIndex: 0,
+            mediaType: 'image',
+            publicAssetUrl: 'https://cdn.example/b.jpg',
+            sourcePageUrl: 'https://example.org/b',
+            sourcePermission: 'allowed_public_metadata'
+          }
+        ]
+      })
+    ]
+
+    expect(() => mergeDiscoveryRecords({ repos, target, runId: run.id }, records)).toThrow(
+      'fixture failure'
+    )
+    expect(repos.listCandidates({ targetKey: target.targetKey }).total).toBe(0)
+    expect((db.prepare('SELECT COUNT(*) AS n FROM historical_evidence').get() as { n: number }).n).toBe(0)
+    expect((db.prepare('SELECT COUNT(*) AS n FROM historical_assets').get() as { n: number }).n).toBe(0)
+    expect(
+      (db.prepare('SELECT COUNT(*) AS n FROM historical_run_evidence').get() as { n: number }).n
+    ).toBe(0)
+    expect(repos.updateRunCandidateCount(run.id)).toBe(0)
+    db.close()
+  })
+
   it('无 shortcode / URL 的记录被忽略，不产生空候选', () => {
     const db = openDatabase(':memory:')
     const repos = new HistoricalRepos(db)

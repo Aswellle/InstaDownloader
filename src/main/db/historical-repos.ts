@@ -30,6 +30,8 @@ export interface RunRow {
   query_options_json: string
   source_count: number
   candidate_count: number
+  new_evidence_count: number
+  linked_evidence_count: number
   error_summary: string | null
   created_at: number
 }
@@ -108,6 +110,11 @@ export interface AssetRow {
   local_path: string | null
   sha256: string | null
   task_id: string | null
+  /** 媒体核验后的最终 URL（可能经过重定向）；下载优先使用它 */
+  verified_url: string | null
+  /** 核验时逐跳校验过的 URL 列表（JSON 数组） */
+  redirect_chain_json: string | null
+  verified_at: number | null
   created_at: number
   updated_at: number
 }
@@ -147,6 +154,12 @@ export interface InsertEvidenceInput {
   contentHash?: string | null
 }
 
+export interface AddEvidenceResult {
+  evidence: EvidenceRow
+  /** true = 本次真正插入了新证据；false = 命中跨 Run 的既有证据 */
+  inserted: boolean
+}
+
 const DOWNLOADABLE_SQL = `('owner_authorized','explicit_license','source_terms_allow_personal_download')`
 
 export class HistoricalRepos {
@@ -159,6 +172,32 @@ export class HistoricalRepos {
   ) {
     this.now = opts.now ?? (() => Date.now())
     this.newId = opts.newId ?? (() => randomUUID())
+  }
+
+  private transactionDepth = 0
+
+  /**
+   * 显式事务边界：一个来源批次 merge / 一次人工导入整体提交或整体回滚。
+   * 嵌套调用复用最外层事务（不再单独 COMMIT），由最外层统一决定。
+   */
+  transaction<T>(fn: () => T): T {
+    if (this.transactionDepth > 0) return fn()
+    this.db.exec('BEGIN IMMEDIATE')
+    this.transactionDepth += 1
+    try {
+      const result = fn()
+      this.db.exec('COMMIT')
+      return result
+    } catch (e) {
+      try {
+        this.db.exec('ROLLBACK')
+      } catch {
+        /* 回滚失败保留原始异常 */
+      }
+      throw e
+    } finally {
+      this.transactionDepth -= 1
+    }
   }
 
   // ---------------------------------------------------------------- sources
@@ -285,7 +324,12 @@ export class HistoricalRepos {
 
   updateRunCandidateCount(runId: string): number {
     const row = this.db
-      .prepare('SELECT COUNT(DISTINCT candidate_id) AS n FROM historical_evidence WHERE run_id = ?')
+      .prepare(
+        `SELECT COUNT(DISTINCT e.candidate_id) AS n
+           FROM historical_run_evidence re
+           JOIN historical_evidence e ON e.id = re.evidence_id
+          WHERE re.run_id = ?`
+      )
       .get(runId) as { n?: number } | undefined
     const n = Number(row?.n ?? 0)
     this.db
@@ -423,7 +467,12 @@ export class HistoricalRepos {
     }
     if (query.runId) {
       where.push(
-        'c.id IN (SELECT e.candidate_id FROM historical_evidence e WHERE e.run_id = ?)'
+        `c.id IN (
+           SELECT e.candidate_id
+             FROM historical_run_evidence re
+             JOIN historical_evidence e ON e.id = re.evidence_id
+            WHERE re.run_id = ?
+         )`
       )
       params.push(query.runId)
     }
@@ -458,14 +507,22 @@ export class HistoricalRepos {
   }
 
   // ---------------------------------------------------------------- evidence
-  addEvidence(input: InsertEvidenceInput): EvidenceRow {
+  /**
+   * 写入证据并把证据链接到当前 Run。
+   * 返回 inserted 明确区分“新证据”和“跨 Run 命中的既有证据”，
+   * 调用方不再用 listEvidence 前后的长度差推断。
+   */
+  addEvidenceWithStatus(input: InsertEvidenceInput): AddEvidenceResult {
     const existing = this.db
       .prepare(
         `SELECT * FROM historical_evidence
           WHERE candidate_id = ? AND source_id = ? AND source_record_key = ?`
       )
-      .get(input.candidateId, input.sourceId, input.sourceRecordKey)
-    if (existing) return existing as unknown as EvidenceRow
+      .get(input.candidateId, input.sourceId, input.sourceRecordKey) as unknown as EvidenceRow | undefined
+    if (existing) {
+      if (input.runId) this.linkRunEvidence(input.runId, existing.id)
+      return { evidence: existing, inserted: false }
+    }
 
     const id = this.newId()
     const now = this.now()
@@ -494,7 +551,26 @@ export class HistoricalRepos {
         input.contentHash ?? null,
         now
       )
-    return this.db.prepare('SELECT * FROM historical_evidence WHERE id = ?').get(id) as unknown as EvidenceRow
+    if (input.runId) this.linkRunEvidence(input.runId, id, now)
+    const evidence = this.db
+      .prepare('SELECT * FROM historical_evidence WHERE id = ?')
+      .get(id) as unknown as EvidenceRow
+    return { evidence, inserted: true }
+  }
+
+  /** 兼容旧调用：只取证据行；Run 关联仍由 addEvidenceWithStatus 完成。 */
+  addEvidence(input: InsertEvidenceInput): EvidenceRow {
+    return this.addEvidenceWithStatus(input).evidence
+  }
+
+  linkRunEvidence(runId: string, evidenceId: string, linkedAt = this.now()): void {
+    this.db
+      .prepare(
+        `INSERT INTO historical_run_evidence (run_id, evidence_id, linked_at)
+         VALUES (?, ?, ?)
+         ON CONFLICT(run_id, evidence_id) DO NOTHING`
+      )
+      .run(runId, evidenceId, linkedAt)
   }
 
   listEvidence(candidateId: string): EvidenceRow[] {
@@ -667,7 +743,12 @@ export class HistoricalRepos {
     return this.db
       .prepare(
         `SELECT c.* FROM historical_candidates c
-          WHERE c.id IN (SELECT candidate_id FROM historical_evidence WHERE run_id = ?)
+          WHERE c.id IN (
+            SELECT e.candidate_id
+              FROM historical_run_evidence re
+              JOIN historical_evidence e ON e.id = re.evidence_id
+             WHERE re.run_id = ?
+          )
           ORDER BY c.last_seen_at DESC, c.id ASC`
       )
       .all(runId) as unknown as CandidateRow[]

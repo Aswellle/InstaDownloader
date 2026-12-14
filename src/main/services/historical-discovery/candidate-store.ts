@@ -7,15 +7,18 @@ import { hostnameOf } from './url-normalizer'
  * 把来源记录合并进候选库：
  * - 同 shortcode / 规范化 URL 合并为一个候选；
  * - 每条来源记录独立写入证据（同一来源同一记录幂等）；
+ * - 既有证据跨 Run 命中时，也写入 historical_run_evidence 关联；
  * - 媒体线索落为资产（权利状态原样保存，不因可访问性提升）；
  * - 合并完成后基于全部证据重新计算归属状态。
  *
- * 纯数据编排（无网络、无 Electron），由 Orchestrator/导入服务调用。
+ * 整个批次在显式事务内完成：候选、证据、Run link、资产、身份状态
+ * 要么一起提交，要么一起回滚。纯数据编排（无网络、无 Electron）。
  */
 
 export interface MergeResult {
   candidateIds: string[]
   evidenceAdded: number
+  evidenceLinked: number
   assetsTouched: number
 }
 
@@ -28,8 +31,20 @@ export function mergeDiscoveryRecords(
   },
   records: readonly HistoricalDiscoveryRecord[]
 ): MergeResult {
+  return deps.repos.transaction(() => mergeInTransaction(deps, records))
+}
+
+function mergeInTransaction(
+  deps: {
+    repos: HistoricalRepos
+    target: HistoricalTarget
+    runId: string
+  },
+  records: readonly HistoricalDiscoveryRecord[]
+): MergeResult {
   const touched = new Set<string>()
   let evidenceAdded = 0
+  let evidenceLinked = 0
   let assetsTouched = 0
 
   for (const record of records) {
@@ -60,8 +75,7 @@ export function mergeDiscoveryRecords(
       })
     }
 
-    const before = deps.repos.listEvidence(candidate.id).length
-    const evidence = deps.repos.addEvidence({
+    const evidenceResult = deps.repos.addEvidenceWithStatus({
       candidateId: candidate.id,
       runId: deps.runId,
       sourceId: record.sourceId,
@@ -75,14 +89,15 @@ export function mergeDiscoveryRecords(
       publishedAtConfidence: record.publishedAtConfidence,
       rawEvidenceJson: safeJson(record.rawEvidence)
     })
-    if (deps.repos.listEvidence(candidate.id).length > before) evidenceAdded++
+    if (evidenceResult.inserted) evidenceAdded++
+    else evidenceLinked++
 
     for (const hint of record.mediaHints ?? []) {
       if (!hint.publicAssetUrl && !hint.previewUrl) continue
       const url = hint.publicAssetUrl ?? hint.previewUrl ?? ''
       deps.repos.upsertAsset({
         candidateId: candidate.id,
-        evidenceId: evidence.id,
+        evidenceId: evidenceResult.evidence.id,
         mediaIndex: hint.mediaIndex ?? 0,
         mediaType: hint.mediaType ?? 'unknown',
         previewUrl: hint.previewUrl ?? null,
@@ -114,7 +129,12 @@ export function mergeDiscoveryRecords(
     )
   }
 
-  return { candidateIds: [...touched], evidenceAdded, assetsTouched }
+  return {
+    candidateIds: [...touched],
+    evidenceAdded,
+    evidenceLinked,
+    assetsTouched
+  }
 }
 
 function safeJson(value: Record<string, unknown> | undefined): string {

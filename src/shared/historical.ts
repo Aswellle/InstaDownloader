@@ -43,6 +43,7 @@ export type HistoricalIdentityStatus =
   | 'probable_official_post'
   | 'fan_archive_reference'
   | 'unverified_candidate'
+  | 'conflicted'
   | 'rejected_mismatch'
 
 /** 媒体资产状态（文件层面的真相） */
@@ -165,6 +166,8 @@ export interface HistoricalRunView {
   finishedAt: number | null
   sourceCount: number
   candidateCount: number
+  newEvidenceCount: number
+  linkedEvidenceCount: number
   errorSummary: string | null
   createdAt: number
 }
@@ -216,6 +219,11 @@ export interface HistoricalAssetView {
   localPath: string | null
   sha256: string | null
   taskId: string | null
+  /** 核验后的最终 URL（可能经过重定向） */
+  verifiedUrl: string | null
+  /** 核验时逐跳校验过的 URL */
+  redirectChain: string[]
+  verifiedAt: number | null
 }
 
 export interface HistoricalCandidateDetail extends HistoricalCandidateSummary {

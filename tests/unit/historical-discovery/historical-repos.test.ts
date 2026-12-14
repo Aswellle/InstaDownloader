@@ -114,6 +114,83 @@ describe('历史发现 schema 与迁移', () => {
     }
   })
 
+  it('旧库 evidence.run_id 回填为 run-evidence 关联，资产核验列增量补齐', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'instadown-hist-run-evidence-'))
+    const file = join(dir, 'old-run-evidence.db')
+    try {
+      const old = new DatabaseSync(file)
+      old.exec(`
+        CREATE TABLE historical_evidence (
+          id TEXT PRIMARY KEY,
+          candidate_id TEXT NOT NULL,
+          run_id TEXT,
+          source_id TEXT NOT NULL,
+          source_record_key TEXT,
+          evidence_type TEXT NOT NULL,
+          claimed_author TEXT,
+          source_page_url TEXT NOT NULL,
+          canonical_url TEXT,
+          observed_at INTEGER NOT NULL,
+          published_at_claim INTEGER,
+          published_at_confidence TEXT NOT NULL DEFAULT 'unknown',
+          raw_evidence_json TEXT NOT NULL DEFAULT '{}',
+          content_hash TEXT,
+          created_at INTEGER NOT NULL
+        );
+        CREATE TABLE historical_assets (
+          id TEXT PRIMARY KEY,
+          candidate_id TEXT NOT NULL,
+          evidence_id TEXT NOT NULL,
+          media_index INTEGER NOT NULL DEFAULT 0,
+          media_type TEXT NOT NULL DEFAULT 'unknown',
+          preview_url TEXT,
+          public_asset_url TEXT,
+          source_host TEXT,
+          mime_type TEXT,
+          byte_size INTEGER,
+          asset_status TEXT NOT NULL DEFAULT 'metadata_only',
+          rights_status TEXT NOT NULL DEFAULT 'unknown',
+          rights_basis_url TEXT,
+          rights_checked_at INTEGER,
+          local_path TEXT,
+          sha256 TEXT,
+          task_id TEXT,
+          created_at INTEGER NOT NULL,
+          updated_at INTEGER NOT NULL
+        );
+      `)
+      old.prepare(
+        `INSERT INTO historical_evidence
+          (id, candidate_id, run_id, source_id, evidence_type, source_page_url, observed_at, created_at)
+         VALUES ('e-old','c-old','run-old','manual-import','user_import','https://example.org',1,1)`
+      ).run()
+      old.close()
+
+      const db = openDatabase(file)
+      expect(
+        (db.prepare('SELECT COUNT(*) AS n FROM historical_run_evidence').get() as { n: number }).n
+      ).toBe(1)
+      const relation = db
+        .prepare('SELECT run_id, evidence_id FROM historical_run_evidence')
+        .get() as { run_id: string; evidence_id: string }
+      expect(relation).toEqual({ run_id: 'run-old', evidence_id: 'e-old' })
+      const cols = (db.prepare('PRAGMA table_info(historical_assets)').all() as Array<{ name: string }>).map(
+        (c) => c.name
+      )
+      expect(cols).toEqual(expect.arrayContaining(['verified_url', 'redirect_chain_json', 'verified_at']))
+      db.close()
+
+      // 重复打开仍幂等，不会重复插入关联
+      const again = openDatabase(file)
+      expect(
+        (again.prepare('SELECT COUNT(*) AS n FROM historical_run_evidence').get() as { n: number }).n
+      ).toBe(1)
+      again.close()
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
   it('source 只插入一次，权限更新不重建行', () => {
     const { db, repos } = fresh()
     repos.ensureSource({

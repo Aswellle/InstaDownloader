@@ -56,7 +56,7 @@ describe('verifyIdentity', () => {
     )
   })
 
-  it('明确指向其他作者 → rejected；存在无作者证据则保留为 unverified', () => {
+  it('明确指向其他作者 → rejected；无作者来源不能掩盖明确否定', () => {
     expect(verifyIdentity([ev('manual-import', 'user_import', 'someone_else')], target)).toBe(
       'rejected_mismatch'
     )
@@ -65,15 +65,26 @@ describe('verifyIdentity', () => {
         [ev('manual-import', 'user_import', 'someone_else'), ev('wayback', 'web_archive')],
         target
       )
-    ).toBe('unverified_candidate')
+    ).toBe('rejected_mismatch')
   })
 
-  it('正面证据优先于冲突记录，但人工导入不能自证为 verified', () => {
+  it('目标作者与其他作者同时出现 → conflicted，不能被来源数量或结构化证据掩盖', () => {
     expect(
       verifyIdentity(
         [ev('manual-import', 'user_import', 'dlwlrma'), ev('manual-import', 'user_import', 'other')],
         target
       )
-    ).toBe('probable_official_post')
+    ).toBe('conflicted')
+    expect(
+      verifyIdentity(
+        [
+          ev('dir', 'directory_record', 'dlwlrma'),
+          ev('wayback', 'web_archive'),
+          ev('wayback2', 'web_archive'),
+          ev('brave-search', 'search_result', 'someone_else')
+        ],
+        target
+      )
+    ).toBe('conflicted')
   })
 })

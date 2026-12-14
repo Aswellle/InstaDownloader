@@ -158,6 +158,8 @@ export interface AddEvidenceResult {
   evidence: EvidenceRow
   /** true = 本次真正插入了新证据；false = 命中跨 Run 的既有证据 */
   inserted: boolean
+  /** true = 本次新建了 Run-evidence 关联（而非该 Run 已关联过） */
+  linked: boolean
 }
 
 const DOWNLOADABLE_SQL = `('owner_authorized','explicit_license','source_terms_allow_personal_download')`
@@ -520,8 +522,8 @@ export class HistoricalRepos {
       )
       .get(input.candidateId, input.sourceId, input.sourceRecordKey) as unknown as EvidenceRow | undefined
     if (existing) {
-      if (input.runId) this.linkRunEvidence(input.runId, existing.id)
-      return { evidence: existing, inserted: false }
+      const linked = input.runId ? this.linkRunEvidence(input.runId, existing.id) : false
+      return { evidence: existing, inserted: false, linked }
     }
 
     const id = this.newId()
@@ -551,11 +553,11 @@ export class HistoricalRepos {
         input.contentHash ?? null,
         now
       )
-    if (input.runId) this.linkRunEvidence(input.runId, id, now)
+    const linked = input.runId ? this.linkRunEvidence(input.runId, id, now) : false
     const evidence = this.db
       .prepare('SELECT * FROM historical_evidence WHERE id = ?')
       .get(id) as unknown as EvidenceRow
-    return { evidence, inserted: true }
+    return { evidence, inserted: true, linked }
   }
 
   /** 兼容旧调用：只取证据行；Run 关联仍由 addEvidenceWithStatus 完成。 */
@@ -563,14 +565,15 @@ export class HistoricalRepos {
     return this.addEvidenceWithStatus(input).evidence
   }
 
-  linkRunEvidence(runId: string, evidenceId: string, linkedAt = this.now()): void {
-    this.db
+  linkRunEvidence(runId: string, evidenceId: string, linkedAt = this.now()): boolean {
+    const result = this.db
       .prepare(
         `INSERT INTO historical_run_evidence (run_id, evidence_id, linked_at)
          VALUES (?, ?, ?)
          ON CONFLICT(run_id, evidence_id) DO NOTHING`
       )
       .run(runId, evidenceId, linkedAt)
+    return Number(result.changes ?? 0) > 0
   }
 
   listEvidence(candidateId: string): EvidenceRow[] {

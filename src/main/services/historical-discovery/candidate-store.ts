@@ -90,7 +90,7 @@ function mergeInTransaction(
       rawEvidenceJson: safeJson(record.rawEvidence)
     })
     if (evidenceResult.inserted) evidenceAdded++
-    else evidenceLinked++
+    else if (evidenceResult.linked) evidenceLinked++
 
     for (const hint of record.mediaHints ?? []) {
       if (!hint.publicAssetUrl && !hint.previewUrl) continue

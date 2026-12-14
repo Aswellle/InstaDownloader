@@ -108,6 +108,12 @@ class TestRedirectCookieIsolation(unittest.TestCase):
         client._sleep_with_deadline = lambda _seconds: None
         return client
 
+    def test_malformed_request_url_is_a_stable_error(self):
+        client = self._client()
+        with self.assertRaises(WorkerError) as ctx:
+            client.http_get("http://[::1", retries=0)
+        self.assertEqual(ctx.exception.code, "E_INVALID_URL")
+
     def test_session_cookie_never_crosses_origin(self):
         with FixtureServer(_respond(200, b'{"ok":true}')) as other:
             with FixtureServer(_redirect(other.url + "/final")) as origin:

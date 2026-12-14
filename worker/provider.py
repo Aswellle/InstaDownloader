@@ -19,7 +19,7 @@ from __future__ import annotations
 import hashlib
 import time
 
-from igclient import IgClient, WorkerError
+from igclient import IgClient, WorkerError, _safe_http_url
 from urls import classify_url, shortcode_to_media_id
 
 
@@ -88,7 +88,7 @@ def _normalize_user(user: dict) -> dict:
         "user_id": str(user.get("id") or user.get("pk") or ""),
         "username": user.get("username", ""),
         "full_name": user.get("full_name", ""),
-        "avatar": user.get("profile_pic_url_hd") or user.get("profile_pic_url", ""),
+        "avatar": _safe_http_url(user.get("profile_pic_url_hd") or user.get("profile_pic_url", "")),
         "followers": ((user.get("edge_followed_by") or {}).get("count")) or user.get("follower_count") or 0,
         "posts": ((user.get("edge_owner_to_timeline_media") or {}).get("count")) or user.get("media_count") or 0,
         "is_private": bool(user.get("is_private")),

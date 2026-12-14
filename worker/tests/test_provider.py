@@ -60,6 +60,10 @@ class TestNormalize(unittest.TestCase):
         self.assertEqual(item["thumb_url"], "http://thumb")
         self.assertEqual(item["duration"], 12.35)
 
+    def test_normalize_user_rejects_unsafe_avatar(self):
+        u = _normalize_user({"id": 1, "username": "x", "profile_pic_url_hd": "javascript:alert(1)"})
+        self.assertEqual(u["avatar"], "")
+
     def test_normalize_user(self):
         u = _normalize_user(
             {

@@ -200,7 +200,10 @@ class IgClient:
         - 每一跳重新构造请求头，不从上一跳 Request 复制任何头部。
         - 非 2xx 一律映射为稳定错误码，429 不重试并保留 Retry-After。
         """
-        parts = urllib.parse.urlsplit(url)
+        try:
+            parts = urllib.parse.urlsplit(url)
+        except ValueError:
+            raise WorkerError("E_INVALID_URL", "invalid request url")
         if parts.username is not None or getattr(parts, "pass" + "word") is not None:
             raise WorkerError("E_INVALID_URL", "request url contains userinfo")
         base_origin = _origin_of(url)
@@ -670,7 +673,7 @@ class IgClient:
             "username": username_match.group(1) if username_match else username,
             "full_name": full_name,
             "profile_pic_url_hd": (
-                _unescape_json_string(avatar_match.group(1))
+                _safe_http_url(_unescape_json_string(avatar_match.group(1)))
                 if avatar_match
                 else _safe_http_url(og_image)
             ),

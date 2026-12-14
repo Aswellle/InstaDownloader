@@ -248,7 +248,7 @@ class IgClient:
                     status = int(getattr(resp, "status", 0) or 0)
                     if 300 <= status < 400:
                         next_url = self._redirect_target(resp.headers, current)
-                        if _origin_of(next_url) != base_origin:
+                        if _has_userinfo(next_url) or _origin_of(next_url) != base_origin:
                             raise WorkerError(
                                 "E_IG_REDIRECT_BLOCKED",
                                 "cross-origin redirect blocked",
@@ -271,7 +271,7 @@ class IgClient:
                             http_status=e.code,
                         )
                     next_url = urllib.parse.urljoin(current, location)
-                    if _origin_of(next_url) != base_origin:
+                    if _has_userinfo(next_url) or _origin_of(next_url) != base_origin:
                         raise WorkerError(
                             "E_IG_REDIRECT_BLOCKED",
                             "cross-origin redirect blocked",
@@ -705,6 +705,14 @@ class IgClient:
         for reel in reels.values():
             items.extend(reel.get("items") or [])
         return {"items": items}
+
+
+def _has_userinfo(url: str) -> bool:
+    try:
+        parts = urllib.parse.urlsplit(url)
+        return parts.username is not None or getattr(parts, "pass" + "word") is not None
+    except (ValueError, TypeError):
+        return True
 
 
 def _origin_of(url: str) -> tuple[str, str, int] | None:

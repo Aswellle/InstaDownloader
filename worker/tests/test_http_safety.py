@@ -127,6 +127,16 @@ class TestRedirectCookieIsolation(unittest.TestCase):
             client.http_get(server.url + "/public", with_session=False, retries=0)
             self.assertIsNone(server.requests[0]["cookie"])
 
+    def test_redirect_target_with_userinfo_is_rejected(self):
+        with FixtureServer(_respond(200, b'{"ok":true}')) as server:
+            target = server.url.replace("http://", "http://user:pass@") + "/final"
+            server.httpd.responder = _redirect(target)
+            client = self._client()
+            with self.assertRaises(WorkerError) as ctx:
+                client.http_get(server.url + "/start", retries=0)
+            self.assertEqual(ctx.exception.code, "E_IG_REDIRECT_BLOCKED")
+            self.assertEqual(len(server.requests), 1)
+
     def test_same_origin_redirect_rebuilds_headers(self):
         with FixtureServer(_respond(200, b'{"ok":true}')) as server:
             def responder(handler):

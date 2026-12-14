@@ -9,7 +9,7 @@
 
 [![Release](https://img.shields.io/badge/Release-v0.7.0-rose?logo=github)](../../releases)
 [![Downloads](https://img.shields.io/github/downloads/Aswellle/InstaDownloader/total?label=Downloads&color=0d9488&logo=github)](../../releases)
-[![Tests](https://img.shields.io/badge/Tests-388%20passing-16a34a?logo=vitest)](#开发)
+[![CI](https://github.com/Aswellle/InstaDownloader/actions/workflows/ci.yml/badge.svg)](https://github.com/Aswellle/InstaDownloader/actions/workflows/ci.yml)
 [![Platform](https://img.shields.io/badge/Platform-Windows%20%7C%20macOS%20%7C%20Linux-blue?logo=electron)](#下载)
 [![License](https://img.shields.io/badge/License-MIT-8b5cf6)](LICENSE)
 [![PRs Welcome](https://img.shields.io/badge/PRs-welcome-ff69b4)](#参与贡献)
@@ -209,7 +209,7 @@ npm run dist         # 打包发布版（win nsis / mac dmg / linux AppImage）
 afterPack 钩子会把 `python-runtime/` 里的内置运行时复制进安装包；缺运行时
 会直接构建失败，不会产出解析不可用的残缺包。
 
-测试覆盖：队列状态机、断点续传、URL 分类、多图回退、会话分级、selector 稳定性等 **388 个用例**（Vitest 339 + unittest 49；另有 5 个真实网络联调用例默认跳过，设置 `INSTADOWN_LIVE_IG=1` 后运行）。
+测试覆盖：队列状态机、断点续传、URL 分类、多图回退、会话分级、selector 稳定性等；当前测试状态见顶部 CI 徽章。真实网络联调用例默认跳过，设置 `INSTADOWN_LIVE_IG=1` 后可运行。
 
 依赖安全：GitHub Actions 已固定到提交 SHA，避免可移动 tag 带来的供应链漂移；`npm audit` 尚未纳入 CI，升级依赖前需人工检查公告与 lockfile，不在构建过程中自动执行 `audit fix`。
 

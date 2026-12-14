@@ -47,6 +47,12 @@ const REQUEST_TIMEOUT = 120_000 // 主页媒体解析可能较慢
 const HANDSHAKE_TIMEOUT = 10_000
 /** 与 worker/main.py 的 PROTOCOL_VERSION 对应；不匹配即拒绝启动 */
 const EXPECTED_PROTOCOL = 2
+/**
+ * 单 Worker 是串行处理器：请求在 Python 进程内排队。这里给出明确容量，
+ * 避免渲染层异常循环把无限请求堆进内存；超时则终止 Worker，防止旧请求
+ * 在 Promise 已 reject 后仍占用进程。
+ */
+const MAX_PENDING_REQUESTS = 32
 
 export class WorkerManager extends EventEmitter {
   private proc: ChildProcessWithoutNullStreams | null = null
@@ -185,10 +191,17 @@ export class WorkerManager extends EventEmitter {
     this.pending.delete(id)
     if (frame.ok) p.resolve(frame.result)
     else {
-      const err = frame.error as { code?: string; message?: string }
+      const err = frame.error as {
+        code?: string
+        message?: string
+        retry_after_ms?: number
+        http_status?: number
+      }
       p.reject(
         Object.assign(new Error(err?.message ?? 'worker error'), {
-          code: err?.code ?? 'E_INTERNAL'
+          code: err?.code ?? 'E_INTERNAL',
+          ...(typeof err?.retry_after_ms === 'number' ? { retryAfterMs: err.retry_after_ms } : {}),
+          ...(typeof err?.http_status === 'number' ? { httpStatus: err.http_status } : {})
         })
       )
     }
@@ -232,11 +245,25 @@ export class WorkerManager extends EventEmitter {
 
   call<T = unknown>(method: string, params?: Record<string, unknown>, timeout: number = REQUEST_TIMEOUT): Promise<T> {
     if (!this.proc) return Promise.reject(new WorkerDownError('worker not started'))
+    if (this.pending.size >= MAX_PENDING_REQUESTS) {
+      return Promise.reject(new WorkerBusyError('worker request queue is full'))
+    }
     const id = this.nextId++
     return new Promise<T>((resolve, reject) => {
       const timer = setTimeout(() => {
-        this.pending.delete(id)
-        reject(new WorkerDownError(`worker request timeout: ${method}`))
+        const entry = this.pending.get(id)
+        if (!entry || entry.reject !== reject) return
+        // Promise 超时后 Python 仍在执行旧请求；仅 reject TS Promise 会让
+        // 单 Worker 继续被占用，后续请求永远排在它后面。终止进程并由
+        // failProc 统一 reject 所有 pending，再走自动重启路径。
+        const proc = this.proc
+        if (proc) {
+          this.failProc(proc, `worker request timeout: ${method}`)
+          proc.kill()
+        } else {
+          this.pending.delete(id)
+          reject(new WorkerDownError(`worker request timeout: ${method}`))
+        }
       }, timeout)
       this.pending.set(id, { resolve: resolve as (v: unknown) => void, reject, timer })
       const frame = JSON.stringify({ id, method, params: params ?? {} })
@@ -253,7 +280,10 @@ export class WorkerManager extends EventEmitter {
     const err = e as { code?: string; message?: string }
     return {
       code: (err?.code as AppError['code']) ?? 'E_INTERNAL',
-      message: err?.message ?? 'unknown error'
+      message: err?.message ?? 'unknown error',
+      ...(typeof (err as { retryAfterMs?: unknown })?.retryAfterMs === 'number'
+        ? { retryAfterMs: (err as { retryAfterMs: number }).retryAfterMs }
+        : {})
     }
   }
 
@@ -281,5 +311,14 @@ export class WorkerDownError extends Error {
   constructor(message: string) {
     super(message)
     this.name = 'WorkerDownError'
+  }
+}
+
+export class WorkerBusyError extends Error {
+  readonly code = 'E_WORKER_BUSY'
+
+  constructor(message: string) {
+    super(message)
+    this.name = 'WorkerBusyError'
   }
 }

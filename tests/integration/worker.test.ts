@@ -1,5 +1,8 @@
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { describe, expect, it, beforeAll, afterAll } from 'vitest'
-import { WorkerManager, findPython } from '../../src/main/services/worker-manager'
+import { WorkerManager, WorkerBusyError, findPython } from '../../src/main/services/worker-manager'
 
 /**
  * 集成测试：spawn 真实 Python Worker，验证 JSON-RPC 协议、握手与方法分发。
@@ -58,5 +61,76 @@ describe('Python Worker 协议（真实进程）', () => {
     await new Promise((r) => setTimeout(r, 2500))
     const r = await wm.call<{ protocol: number }>('handshake')
     expect(r.protocol).toBe(2)
+  }, 20000)
+})
+
+
+describe('Python Worker 请求生命周期（受控假 worker）', () => {
+  const FAKE_WORKER = `
+import json
+import sys
+import time
+
+for line in sys.stdin:
+    req = json.loads(line)
+    method = req.get("method", "")
+    if method == "handshake":
+        result = {"protocol": 2, "provider": "fake", "version": "test"}
+    elif method == "slow":
+        time.sleep(30)
+        result = {}
+    else:
+        result = {}
+    sys.stdout.write(json.dumps({"id": req.get("id"), "ok": True, "result": result}) + "\\n")
+    sys.stdout.flush()
+`
+
+  async function waitFor(cond: () => boolean, ms = 6000): Promise<void> {
+    const start = Date.now()
+    while (!cond()) {
+      if (Date.now() - start > ms) throw new Error('waitFor timeout')
+      await new Promise((r) => setTimeout(r, 50))
+    }
+  }
+
+  function fakeDir(): string {
+    const dir = mkdtempSync(join(tmpdir(), 'instadown-fake-worker-'))
+    writeFileSync(join(dir, 'main.py'), FAKE_WORKER, 'utf8')
+    return dir
+  }
+
+  it('请求超时会终止 Worker 并自动重启，旧请求不再占用进程', async () => {
+    await findPython()
+    const dir = fakeDir()
+    const wm = new WorkerManager(dir)
+    try {
+      await wm.start()
+      await expect(wm.call('slow', {}, 200)).rejects.toMatchObject({ name: 'WorkerDownError' })
+      expect(wm.ready).toBe(false)
+      await waitFor(() => wm.ready)
+      const hs = await wm.call<{ protocol: number }>('handshake')
+      expect(hs.protocol).toBe(2)
+    } finally {
+      await wm.stop()
+      rmSync(dir, { recursive: true, force: true })
+    }
+  }, 20000)
+
+  it('pending 队列达到容量上限后明确拒绝，不无限堆积', async () => {
+    await findPython()
+    const dir = fakeDir()
+    const wm = new WorkerManager(dir)
+    try {
+      await wm.start()
+      const queued = Array.from({ length: 32 }, () =>
+        wm.call('slow', {}, 60000).catch(() => undefined)
+      )
+      await expect(wm.call('slow', {}, 60000)).rejects.toBeInstanceOf(WorkerBusyError)
+      await wm.stop()
+      await Promise.all(queued)
+    } finally {
+      await wm.stop()
+      rmSync(dir, { recursive: true, force: true })
+    }
   }, 20000)
 })

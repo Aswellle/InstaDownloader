@@ -80,9 +80,13 @@ const WORKER_ERROR_TO_APP: Record<string, AppError['code']> = {
 }
 
 function toAppError(e: unknown): AppError {
-  const err = e as { code?: string; message?: string }
+  const err = e as { code?: string; message?: string; retryAfterMs?: number }
   const code = (err?.code && WORKER_ERROR_TO_APP[err.code]) || 'E_NETWORK'
-  return { code, message: err?.message ?? 'unknown error' }
+  return {
+    code,
+    message: err?.message ?? 'unknown error',
+    ...(typeof err?.retryAfterMs === 'number' ? { retryAfterMs: err.retryAfterMs } : {})
+  }
 }
 
 /** 把 #rrggbb 颜色按系数压暗（模拟 50% 黑色遮罩下的合成色） */

@@ -544,6 +544,7 @@ export const zhCN = {
       status: '状态',
       sources: '来源数',
       candidates: '找到的帖子',
+      evidence: '证据：新增 {new} / 复用 {linked}',
       error: '部分来源没有成功：{detail}',
       interrupted: '上次查找没有完成（应用退出或被中断）。',
       locked: '正在查找，暂时不能修改用户名和来源。',

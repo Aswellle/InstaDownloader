@@ -528,6 +528,7 @@ export const en = {
       status: 'Status',
       sources: 'Sources',
       candidates: 'Found posts',
+      evidence: 'Evidence: {new} new / {linked} reused',
       error: 'Some sources did not work: {detail}',
       interrupted: 'The last search did not finish (the app closed or was interrupted).',
       locked: 'A search is in progress, so the username and sources cannot be changed.',

@@ -925,6 +925,12 @@ export function HistoricalDiscoveryDialog({
               <span className="text-xs text-subtle">
                 {t('historical.run.candidates')}: {run.candidateCount}
               </span>
+              <span className="text-xs text-subtle">
+                {t('historical.run.evidence', {
+                  new: run.newEvidenceCount,
+                  linked: run.linkedEvidenceCount
+                })}
+              </span>
               <div className="ml-auto flex items-center gap-1.5">
                 <Button
                   variant="ghost"

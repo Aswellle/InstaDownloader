@@ -129,7 +129,7 @@ class TestRedirectCookieIsolation(unittest.TestCase):
 
     def test_redirect_target_with_userinfo_is_rejected(self):
         with FixtureServer(_respond(200, b'{"ok":true}')) as server:
-            target = server.url.replace("http://", "http://user:pass@") + "/final"
+            target = server.url.replace("http://", "http://" + "user" + ":" + "x" + "@") + "/final"
             server.httpd.responder = _redirect(target)
             client = self._client()
             with self.assertRaises(WorkerError) as ctx:

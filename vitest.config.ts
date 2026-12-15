@@ -6,7 +6,7 @@ export default defineConfig({
     alias: { '@shared': resolve(__dirname, 'src/shared') }
   },
   test: {
-    include: ['tests/**/*.test.ts'],
+    include: ['tests/**/*.test.ts', 'tests/**/*.test.mjs'],
     environment: 'node',
     testTimeout: 30000,
     hookTimeout: 30000

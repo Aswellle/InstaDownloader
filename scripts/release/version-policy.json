@@ -1,0 +1,20 @@
+{
+  "schemaVersion": 1,
+  "project": "InstaDownloader",
+  "defaultBranch": "main",
+  "tagPrefix": "v",
+  "policyStartTag": "v0.7.0",
+  "requireAnnotatedTags": true,
+  "allowPrereleaseReleaseTags": false,
+  "preStable": {
+    "major": 0,
+    "patchFirst": true,
+    "minorRequiresMilestone": true,
+    "firstStableVersion": "1.0.0"
+  },
+  "stable": {
+    "requireSequentialPatch": true,
+    "requireSequentialMinor": true,
+    "requireSequentialMajor": true
+  }
+}

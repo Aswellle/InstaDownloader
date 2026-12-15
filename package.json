@@ -15,6 +15,9 @@
     "test": "vitest run",
     "test:py": "python -m unittest discover -s worker/tests -v",
     "test:viewer": "node scripts/verify-media-viewer-layout.mjs",
+    "version:check": "node scripts/release/verify-version.mjs --mode working-tree",
+    "version:check:pr": "node scripts/release/verify-version.mjs --mode pull-request",
+    "release:check": "node scripts/release/verify-version.mjs --mode release",
     "prepare:python": "node scripts/prepare-python-runtime.mjs",
     "dist:dir": "electron-vite build && electron-builder --dir",
     "dist": "electron-vite build && electron-builder"

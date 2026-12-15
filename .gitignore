@@ -1,7 +1,7 @@
 # 依赖与构建产物
 node_modules/
 out/
-release/
+/release/
 dist/
 dist-e/
 
@@ -40,5 +40,7 @@ CLAUDE.md
 # 本地技术开发报告（仅本机使用，不随开源仓库发布）
 *-REPORT.md
 
-# 设计规范与开发过程产物（仅本机使用，不随开源仓库发布）
-docs/
+# 设计规范与开发过程产物（默认仅本机使用，不随开源仓库发布）
+# 例外：VERSIONING_POLICY.md 是 README 链接的公开版本治理规范。
+docs/*
+!docs/VERSIONING_POLICY.md

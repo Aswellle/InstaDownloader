@@ -11,7 +11,32 @@ permissions:
   contents: read
 
 jobs:
+  # 发布前先做只读版本校验：工作树清单、Annotated Tag、标签元数据、
+  # 版本连续性和基线祖先关系任一不满足，三平台构建都不会开始。
+  validate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: '22'
+
+      - name: Verify version manifests
+        run: npm run version:check
+
+      - name: Verify release tag, metadata and history
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          RELEASE_TAG: ${{ github.ref_name }}
+          RELEASE_SHA: ${{ github.sha }}
+        run: node scripts/release/verify-version.mjs --mode release --tag "$RELEASE_TAG" --sha "$RELEASE_SHA"
+
   build:
+    needs: validate
     strategy:
       # 一个平台失败不取消其它平台 —— 否则 Windows 成功、macOS 失败时
       # 连 Windows 的产物都会被 fail-fast 一并取消（实际踩过）。
@@ -90,9 +115,9 @@ jobs:
           retention-days: 14
 
   release:
-    # 只有打标签时发布；手动触发只做构建校验。
-    if: startsWith(github.ref, 'refs/tags/v')
-    needs: build
+    # 只有 push 标签时发布；手动触发只做构建校验，绝不发布。
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    needs: [validate, build]
     runs-on: ubuntu-latest
     # 唯一需要写权限的任务；构建任务无法修改 Release。
     permissions:

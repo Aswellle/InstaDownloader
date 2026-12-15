@@ -8,7 +8,7 @@
 
 **Archive Instagram media to your own disk — completely.**
 
-[![Release](https://img.shields.io/badge/Release-v0.7.0-rose?logo=github)](../../releases)
+[![Release](https://img.shields.io/github/v/release/Aswellle/InstaDownloader?label=Release&color=e11d48&logo=github)](../../releases)
 [![Downloads](https://img.shields.io/github/downloads/Aswellle/InstaDownloader/total?label=Downloads&color=0d9488&logo=github)](../../releases)
 [![CI](https://github.com/Aswellle/InstaDownloader/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Aswellle/InstaDownloader/actions/workflows/ci.yml)
 [![Platform](https://img.shields.io/badge/Platform-Windows%20%7C%20macOS%20%7C%20Linux-blue?logo=electron)](#download)
@@ -212,12 +212,24 @@ Test coverage: queue state machine, resumable downloads, URL classification, car
 
 ## Release process
 
+Versioning rules live in [docs/VERSIONING_POLICY.md](docs/VERSIONING_POLICY.md): `0.x` releases are **Patch-first**; Minor is reserved for maintainer-approved product milestones, and strict SemVer applies from `1.0.0`. A `feat` commit alone does not justify a Minor bump.
+
 ```bash
-# 1. Bump version in package.json and commit
-# 2. Push a tag → GitHub Actions builds all three platforms and creates the Release
-git tag v0.7.0
-git push origin v0.7.0
+# 1. Update the root version in package.json and package-lock.json in the release commit
+# 2. Verify the manifests
+npm run version:check
+
+# 3. Commit the version change
+git add package.json package-lock.json
+git commit -m "chore(release): vX.Y.Z"
+
+# 4. Create an annotated tag with release metadata and push it
+git tag -a vX.Y.Z -m "InstaDownloader vX.Y.Z" -m "Release-Type: patch"
+git push origin main
+git push origin vX.Y.Z
 ```
+
+Minor releases must also include `Milestone`, `Release-Rationale`, and `Migration-Notes` in the tag message; the first `1.0.0` requires `Stable-Readiness: approved`. See the policy for all fields and version-continuity rules. CI rejects version bumps in pull requests.
 
 Local verification: `npm run dist:dir` (directory) or `npm run dist` (installers).
 

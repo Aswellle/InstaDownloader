@@ -7,7 +7,7 @@
 
 **把 Instagram 媒体完整地归档在你自己的硬盘上。**
 
-[![Release](https://img.shields.io/badge/Release-v0.7.0-rose?logo=github)](../../releases)
+[![Release](https://img.shields.io/github/v/release/Aswellle/InstaDownloader?label=Release&color=e11d48&logo=github)](../../releases)
 [![Downloads](https://img.shields.io/github/downloads/Aswellle/InstaDownloader/total?label=Downloads&color=0d9488&logo=github)](../../releases)
 [![CI](https://github.com/Aswellle/InstaDownloader/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Aswellle/InstaDownloader/actions/workflows/ci.yml)
 [![Platform](https://img.shields.io/badge/Platform-Windows%20%7C%20macOS%20%7C%20Linux-blue?logo=electron)](#下载)
@@ -215,12 +215,24 @@ afterPack 钩子会把 `python-runtime/` 里的内置运行时复制进安装包
 
 ## 发布流程
 
+版本规则见 [docs/VERSIONING_POLICY.md](docs/VERSIONING_POLICY.md)：`0.x` 阶段默认 **Patch First**，只有经维护者确认的产品里程碑才升级 Minor；从 `1.0.0` 起按严格 SemVer 执行。`feat` 提交本身不构成 Minor 的依据。
+
 ```bash
-# 1. 更新 package.json 的 version 并提交
-# 2. 打标签推送 → GitHub Actions 自动三平台构建并创建 Release
-git tag v0.7.0
-git push origin v0.7.0
+# 1. 在发布提交中同步 package.json 与 package-lock.json 的根版本
+# 2. 运行版本清单检查
+npm run version:check
+
+# 3. 提交版本变更
+git add package.json package-lock.json
+git commit -m "chore(release): vX.Y.Z"
+
+# 4. 创建带类型元数据的 Annotated Tag 并推送
+git tag -a vX.Y.Z -m "InstaDownloader vX.Y.Z" -m "Release-Type: patch"
+git push origin main
+git push origin vX.Y.Z
 ```
+
+Minor 版本还需在 Tag Message 中写入 `Milestone`、`Release-Rationale`、`Migration-Notes`；从 `0.x` 首次进入 `1.0.0` 还需 `Stable-Readiness: approved`。完整规则、字段格式和版本连续性要求见政策文档。PR 中禁止提前修改版本号，CI 会拒绝。
 
 本机验证：`npm run dist:dir`（目录级）或 `npm run dist`（安装器）。
 

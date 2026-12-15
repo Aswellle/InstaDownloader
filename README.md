@@ -7,7 +7,7 @@
 
 **把 Instagram 媒体完整地归档在你自己的硬盘上。**
 
-[![Release](https://img.shields.io/github/v/release/Aswellle/InstaDownloader?label=Release&color=e11d48&logo=github)](../../releases)
+[![Release](https://img.shields.io/github/v/release/Aswellle/InstaDownloader?label=Release&color=brightgreen&logo=github)](../../releases)
 [![Downloads](https://img.shields.io/github/downloads/Aswellle/InstaDownloader/total?label=Downloads&color=0d9488&logo=github)](../../releases)
 [![CI](https://github.com/Aswellle/InstaDownloader/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Aswellle/InstaDownloader/actions/workflows/ci.yml)
 [![Platform](https://img.shields.io/badge/Platform-Windows%20%7C%20macOS%20%7C%20Linux-blue?logo=electron)](#下载)
